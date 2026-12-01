@@ -549,7 +549,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-01 21:20';   // bump on every published change - shown in the header
+const BUILD = '2026-12-01 21:35';   // bump on every published change - shown in the header
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -692,6 +692,60 @@ function unitAp(u){
   if (!nm) return { ssid: 'PW-' + u.id, pass: 'pws-' + hex, named };
   const slug = nm.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   return { ssid: 'PW-' + nm.slice(0, 29), pass: slug ? `${slug}-${hex}` : 'pws-' + hex, named, pending: u.unitName == null || u.unitName !== nm };
+}
+/* --- when will the unit next check in? (mirrors the firmware's schedule) --- */
+const RAD = Math.PI / 180;
+function sunElevation(t, lat, lon){   // degrees; NOAA-style low-precision solar position
+  const d = t / 864e5 - 10957.5;                         // days since J2000.0
+  const g = (357.529 + 0.98560028 * d) * RAD, q = 280.459 + 0.98564736 * d;
+  const L = (q + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * RAD, e = (23.439 - 0.00000036 * d) * RAD;
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)), dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const gmst = ((18.697374558 + 24.06570982441908 * d) % 24) * 15 * RAD;
+  const H = gmst + lon * RAD - ra;
+  return Math.asin(Math.sin(lat * RAD) * Math.sin(dec) + Math.cos(lat * RAD) * Math.cos(dec) * Math.cos(H)) / RAD;
+}
+const SUN_THRESHOLD = -6;   // firmware SUN_THRESHOLD_DEG: civil twilight
+function nextSunCross(t0, lat, lon){   // next time the sun crosses the day/night threshold
+  const up0 = sunElevation(t0, lat, lon) > SUN_THRESHOLD;
+  for (let t = t0 + 5*60e3; t < t0 + 40*36e5; t += 5*60e3) {
+    if ((sunElevation(t, lat, lon) > SUN_THRESHOLD) !== up0) {
+      let a = t - 5*60e3, b = t;   // refine to the minute
+      while (b - a > 60e3) { const m = (a + b) / 2; ((sunElevation(m, lat, lon) > SUN_THRESHOLD) !== up0) ? b = m : a = m; }
+      return { t: b, toDay: !up0 };
+    }
+  }
+  return null;
+}
+function wakeInfo(u){
+  const lat = num(u.s.Lat), lon = num(u.s.Lon), day = num(u.s['Day (s)']) || 60, night = num(u.s['Night (s)']) || 300;
+  const force = String(u.s.Force || '0');
+  const sunUp = lat != null && lon != null ? sunElevation(NOW, lat, lon) > SUN_THRESHOLD : /DAY/i.test(u.mode);
+  const ecoV = u.eco ?? (u.chem === 'Li-ion' ? 3.6 : 3.15);
+  let mode = /STORAGE/i.test(u.mode) ? 'STORAGE' : /SURVIVAL/i.test(u.mode) ? 'SURVIVAL'
+    : (u.battV != null && u.battV < ecoV) || (/ECO/i.test(u.mode) && u.battV != null && u.battV < ecoV + 0.13) ? 'ECO'
+    : force === '1' ? 'DAY' : force === '2' ? 'NIGHT' : sunUp ? 'DAY' : 'NIGHT';
+  let period = mode === 'DAY' ? day : (mode === 'NIGHT' || mode === 'ECO') ? night : null;
+  const fails = u.txf ?? 0, backoff = fails >= 3 ? Math.min(600 * Math.pow(2, fails - 3), 10800) : 0;
+  if (backoff && period) period = Math.max(period, backoff);
+  const last = u.wind?.t || u.lastSeen, next = last && period ? last + period * 1000 : null;
+  const late = next && NOW > next + Math.max(period * 1000, 5*60e3);
+  const sun = lat != null && lon != null && force === '0' && mode !== 'STORAGE' && mode !== 'SURVIVAL' ? nextSunCross(NOW, lat, lon) : null;
+  const at = t => new Date(t).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+  const inT = t => { const s = Math.round((t - NOW) / 1000); return s <= 30 ? 'now' : s < 90 ? `in ${s} s` : s < 5400 ? `in ${Math.round(s/60)} min` : `in ${(s/3600).toFixed(1)} h`; };
+  const modeTxt = { DAY:`day mode: connected, sends every ${day} s`, NIGHT:`night mode: sleeps, wakes every ${Math.round(night/60)} min`,
+    ECO:`ECO (low battery): sleeps, wakes every ${Math.round(night/60)} min`, SURVIVAL:'survival (critical battery): radio off', STORAGE:'storage: radio off until sun or a magnet wakes it' }[mode];
+  let nextTxt, cmdTxt;
+  if (mode === 'STORAGE' || mode === 'SURVIVAL') { nextTxt = '<span class="faint">not until it leaves ' + mode.toLowerCase() + '</span>'; cmdTxt = 'held until it wakes up properly'; }
+  else if (late) { nextTxt = `<span class="chip bad">overdue</span> expected by ${at(next)} · nothing for ${ago(last).replace(' ago','')}`; cmdTxt = 'waiting on the unit to reconnect'; }
+  else if (next) { nextTxt = `${NOW > next ? 'due now' : inT(next)} <span class="faint">· around ${at(next)}${backoff ? ` · backing off after ${fails} failed sends` : ''}</span>`;
+    cmdTxt = mode === 'DAY' ? (u.wind?.src === 'WiFi' ? 'within ~30 s (checks the feed every 30 s over WiFi)' : 'within seconds (live connection)') : `at its next wake, ${inT(Math.max(next, NOW))} (~${at(Math.max(next, NOW))})`; }
+  else { nextTxt = '<span class="faint">unknown (no recent reading)</span>'; cmdTxt = 'unknown'; }
+  return [
+    ['Mode now', esc(modeTxt) + (force !== '0' ? ` <span class="chip warn">force=${esc(force)}</span>` : '')],
+    ['Next check-in', nextTxt],
+    ['Commands reach it', esc(cmdTxt)],
+    sun ? [sun.toDay ? 'Switches to day' : 'Switches to night', `${at(sun.t)} <span class="faint">· ${inT(sun.t)} · sun crosses ${SUN_THRESHOLD}°</span>`] : null
+  ];
 }
 function seenNetworks(u){
   const src = [u.wtest?.txt, u.upd].filter(Boolean).join(' ');
@@ -1165,7 +1219,8 @@ function renderUnit(){
     ['Last wind', u.wind ? `${u.wind.spd!=null?u.wind.spd.toFixed(1)+' kt':'—'}${u.wind.gust!=null?` gust ${u.wind.gust.toFixed(1)}`:''}${u.wind.dir!=null?` · ${Math.round(u.wind.dir)}°`:''} <span class="faint">· ${ago(u.wind.t)}</span>` : null],
     ['Sensor health', u.wind?.valid!=null ? `${u.wind.valid} valid samples in the last reading${u.wind.valid < 50 ? ' <span class="chip warn">low</span>' : ''}` : nr],
     ['Last update result', u.upd ? esc(u.upd) : null],
-    ['Last seen', `${ago(u.lastSeen)} <span class="faint">· ${fmtTime(u.lastSeen)}</span>`]
+    ['Last seen', `${ago(u.lastSeen)} <span class="faint">· ${fmtTime(u.lastSeen)}</span>`],
+    ...wakeInfo(u)
   ]);
   const A = [['rename','Rename'],['status','Request status'],['update',`Update to ${cfg.latestFw}`, !u.behind],['creds','Push WiFi creds'],['bandscan','Band scan'],['iccid','Request SIM ICCID', false, false, cmpVer(u.fw, cfg.iccidMinFw) < 0 ? `Needs firmware ${cfg.iccidMinFw}+` : ''],['diroffset','Dir offset'],['backhaul','Backhaul'],['restart','Restart','',1],['storage','Storage','',1],['revert','Revert firmware','',1]];
   if (u.storage) A.splice(A.findIndex(x => x[0]==='storage'),1,['unstore','Unpark']);
