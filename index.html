@@ -191,7 +191,7 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
   </div>
   <div class="grid g2" style="grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)">
     <div class="card"><h2>Service queue</h2><ul class="queue" id="queue"></ul></div>
-    <div class="card"><div class="row"><h2 style="margin:0">Recent commands</h2><span class="sp"></span><button class="btn sm" id="clrLog">Clear</button></div><ul class="queue" id="cmdlog" style="margin-top:6px"></ul></div>
+    <div class="card"><div class="row"><h2 style="margin:0">Command activity</h2><span class="sp"></span><button class="btn sm" id="clrLog">Clear</button></div><ul class="queue" id="cmdlog" style="margin-top:6px"></ul></div>
   </div>
   <div class="card">
     <div class="row" style="margin-bottom:10px">
@@ -458,84 +458,10 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
    Snapshot of the fleet sheet (2026-12-01 16:36 NZT). Used until the
    live Apps Script endpoint is connected in Setup. Secrets excluded.
    ===================================================================== */
-const SNAPSHOT = (() => {
-  const SH = ['Station','Label','Deployment Status','Lat','Lon','Chem','Force','PSM','Day (s)','Night (s)','Host','Port','User','APN','T-Wind','T-Stat','T-Cmd','Sync','FW','Batt V','Batt %','Mode','RSRP','Reboots','Tx-fails','Last Seen','rep Chem','rep Force','rep PSM','rep Day','rep Night','rep APN','ICCID','Sensor','Dir Offset (°)','WiFi SSID','Update Result'];
-  const base = {'Lat':'-36.7732','Lon':'175.0274','Chem':'1','Force':'0','PSM':'0','Day (s)':'60','Night (s)':'300','Host':'io.adafruit.com','Port':'1883','User':'Leap_Innovation','APN':'m2m','T-Wind':'Leap_Innovation/feeds/wind','T-Stat':'Leap_Innovation/feeds/burns-rock-status','T-Cmd':'Leap_Innovation/feeds/burns-rock-cmd','Sync':'in sync','Mode':'DAY','Deployment Status':'On bench'};
-  const U = (st,label,fw,bv,bp,rsrp,rb,txf,seen,x={}) => Object.assign({}, base, {Station:st,Label:label,FW:fw,'Batt V':bv,'Batt %':bp,RSRP:rsrp,Reboots:rb,'Tx-fails':txf,'Last Seen':seen}, x);
-  const units = [
-    U('st-e3820c','Burns Rock','V4.9.10','4.077','86.3','-74','87','8','2026-12-01 05:29',{'Deployment Status':'Remote deployment',Lat:'-36.773165',Lon:'175.027372',Chem:'0',APN:'M2M'}),
-    U('st-53a074','Bench tester - Ben','V4.10.13','-1','-1','-118','2','0','2026-08-27 12:50',{'Deployment Status':'Prototype / Dev'}),
-    U('st-e16b78','Moke','V7.0.1','3.315','','-95','3','0','2026-12-01 14:38',{'Deployment Status':'Local deployment',Sensor:'windsonic','Update Result':'installing V7.0.1 - probation after reboot'}),
-    U('st-dbb54c','Katia - Fiji','V7.0.1','3.343','','-107','3','0','2026-12-01 13:46',{Lat:'-18.115471',Lon:'178.46785',Sensor:'ulp','Update Result':'installing V7.0.1 - probation after reboot'}),
-    U('st-e239fc','Trudy','V6.0.10','3.325','97.2','-87','2','0','2026-12-01 05:27',{ICCID:'8964050087230807823',Sensor:'windsonic'}),
-    U('st-dccc8c','V1.1 Barry build 1','V4.10.21++','3.202','50.4','-88','4','0','2026-11-06 12:12'),
-    U('st-6fe514','Katrina','V6.0.10','3.282','-1','-84','7','0','2026-12-01 05:27',{Sensor:'windsonic'}),
-    U('st-e23864','Gonzales','V7.0.0','3.371','','-86','2','0','2026-12-01 15:46',{Sensor:'windsonic','Update Result':'ok V7.0.0 (kept on site)'}),
-    U('st-e1d77c','Norbert','V6.0.10','3.328','95.5','-87','3','0','2026-12-01 05:26',{ICCID:'8964050087230286259',Sensor:'windsonic'}),
-    U('st-e23888','Marie','V6.0.10','3.325','97.2','-87','1','1','2026-12-01 05:27',{Sensor:'windsonic'}),
-    U('st-e16bc0','Rachel','V6.0.10','3.265','-1','-87','6','0','2026-12-01 05:28',{Sensor:'windsonic'}),
-    U('st-e23a0c','Dolly','V6.0.10','3.325','97.1','-75','2','0','2026-12-01 05:27',{ICCID:'8964050087230286267',Sensor:'windsonic'}),
-    U('st-e1ea44','Polo','V7.0.0','3.313','100','-81','3','0','2026-12-01 16:10',{ICCID:'8964050087230286317',Sensor:'windsonic','Update Result':"wifiget: could not join 'BazTP2.4G'"}),
-    U('st-e28a2c','Lolo','V6.0.10','3.31','-1','-86','3','0','2026-11-27 12:55',{Sensor:'ulp'})
-  ].map(o => { ['Chem','Force','PSM','APN'].forEach(k => o['rep '+k] = o[k]); o['rep Day']=o['Day (s)']; o['rep Night']=o['Night (s)']; return SH.map(h => o[h] ?? ''); });
-
-  const STH = ['Timestamp','Station','Temp °C','Batt V','Batt %','Mode','Charging','Fault','RSRP','Reboots','FW','Wake','Uptime s','Sun °','Tx fails','Tx fail total','RSRQ','Band','Reset','CINR','Peak chg mA','Peak load mA','IMEI','Event','Normal?','Sensor','Crumb','Chem','ECO on V','Surv on V'];
-  const S = (...a) => { const c = a.length < 30 ? ['LiFePO4','3.15','3.05'] : []; return a.concat(c); };
-  const N='✓ normal', X='✓ expected', R='Routine day status', B='Boot / power-on';
-  const status = [
-    S('2026-12-01 16:10:45','st-e1ea44','19.8','3.313','100','DAY','no','ok','-81','3','V7.0.0','','4511','48.1','0','0','-11','0','SW','3','0','324','16169007011567',R,N,'windsonic',''),
-    S('2026-12-01 15:46:46','st-e23864','20.9','3.371','','DAY','yes','ok','-86','2','V7.0.0','','889','52.9','0','0','-13','0','SW','2','566','290','16169007014397',R,N,'windsonic',''),
-    S('2026-12-01 15:31:37','st-e23864','','3.363','','DAY','','','-85','2','V7.0.0','boot event','','','','','-11','0','SW','4','','','',B,X,'','none'),
-    S('2026-12-01 15:24:09','st-e1ea44','23','3.309','100','DAY','no','ok','-81','3','V7.0.0','','1618','57.5','0','0','-14','0','SW','1','0','315','16169007011567',R,N,'windsonic',''),
-    S('2026-12-01 15:01:08','st-e1ea44','23','3.307','100','DAY','no','ok','-81','3','V7.0.0','','312','61.5','0','0','-12','0','SW','1','0','330','16169007011567',R,N,'windsonic',''),
-    S('2026-12-01 14:58:05','st-e1ea44','22.9','3.319','100','DAY','no','ok','-84','3','V7.0.0','boot','22','62.4','0','0','-11','0','SW','2','0','0','16169007011567',B,X,'windsonic',''),
-    S('2026-12-01 14:38:57','st-e16b78','26.3','3.315','','DAY','no','ok','','3','V7.0.1','boot','12','65.6','0','0','','-1','SW','','0','0','',B,X,'windsonic',''),
-    S('2026-12-01 14:26:41','st-e16b78','25.9','3.312','','DAY','no','ok','-95','1','V7.0.0','','2387','67.6','0','0','-10','0','POWERON','5','0','558','16169007001857',B,X,'windsonic',''),
-    S('2026-12-01 14:15:49','st-e16b78','25.9','3.286','','DAY','no','ok','-97','1','V7.0.0','','1770','69.2','0','0','-13','0','POWERON','-1','0','307','16169007001857',B,X,'windsonic',''),
-    S('2026-12-01 14:06:48','st-e16b78','25.8','3.302','','DAY','no','ok','-96','1','V7.0.0','','1230','70.5','0','0','-12','0','POWERON','3','0','378','16169007001857',B,X,'windsonic',''),
-    S('2026-12-01 13:46:44','st-dbb54c','','3.343','','DAY','','','','3','V7.0.1','boot event','','','','','','-1','SW','','','','',B,X,'','pub_wind'),
-    S('2026-12-01 13:25:47','st-dbb54c','29.2','3.294','','DAY','no','ok','','2','V7.0.0','boot','13','82.3','0','0','','-1','SW','','0','0','',B,X,'ulp',''),
-    S('2026-12-01 11:49:47','st-e16b78','23.2','3.329','','DAY','no','ok','-96','3','V6.0.10','boot','16','67.1','0','0','-13','0','POWERON','10','0','0','16169007001857',B,X,'windsonic',''),
-    S('2026-12-01 11:42:41','st-dbb54c','29.3','3.304','','DAY','no','ok','','1','V6.0.16','','353','72.6','0','0','','-1','UNKNOWN','','0','146','','Routine day status (weak link)','⚠ weak signal','ulp',''),
-    S('2026-12-01 05:29:12','st-e3820c','','4.077','86.3','DAY','no','ok','-74','87','V4.9.10','','20','-5.8','0','8','-9','28','','','','','',R,N,'','','Li-ion','3.6','3.3'),
-    S('2026-12-01 05:28:44','st-e23864','18.4','3.33','-1','DAY','no','ok','-82','1','V6.0.10','','15','-5.8','0','0','-11','0','DEEPSLEEP','5','0','180','16169007014397',R,N,'windsonic',''),
-    S('2026-12-01 05:28:13','st-e16bc0','19','3.265','-1','DAY','no','ok','-87','6','V6.0.10','','14','-5.8','0','0','-10','0','DEEPSLEEP','7','0','181','16169007001766',R,N,'windsonic',''),
-    S('2026-12-01 05:28:02','st-e23a0c','18.3','3.325','97.1','DAY','no','ok','-75','2','V6.0.10','','14','-5.8','0','0','-9','0','DEEPSLEEP','13','0','164','16169007014512',R,N,'windsonic',''),
-    S('2026-12-01 05:27:50','st-6fe514','18.5','3.282','-1','DAY','no','ok','-84','7','V6.0.10','','14','-5.8','0','0','-9','0','DEEPSLEEP','10','0','180','16169006971225',R,N,'windsonic',''),
-    S('2026-12-01 05:27:37','st-e239fc','18.5','3.325','97.2','DAY','no','ok','-87','2','V6.0.10','','14','-5.8','0','0','-10','0','DEEPSLEEP','4','0','402','16169006999051',R,N,'windsonic',''),
-    S('2026-12-01 05:27:24','st-e23888','18.2','3.325','97.2','DAY','no','ok','-87','1','V6.0.10','','15','-5.9','0','1','-11','0','DEEPSLEEP','3','0','172','16169007000719',R,N,'windsonic',''),
-    S('2026-12-01 05:27:05','st-e1ea44','18.6','3.327','100','DAY','no','ok','-84','2','V6.0.10','','14','-5.9','0','0','-10','0','DEEPSLEEP','15','0','166','16169007011567',R,N,'windsonic',''),
-    S('2026-12-01 05:26:43','st-e1d77c','18.6','3.328','95.5','DAY','no','ok','-87','3','V6.0.10','','14','-5.9','0','0','-11','0','DEEPSLEEP','3','0','202','16169007017770',R,N,'windsonic',''),
-    S('2026-11-30 20:53:18','st-e16bc0','21.9','3.252','-1','NIGHT','no','ok','-85','6','V6.0.10','','16313','-6','0','0','-13','0','POWERON','0','1130','408','16169007001766',B,X,'windsonic',''),
-    S('2026-11-30 16:21:17','st-e16bc0','26.1','3.273','-1','DAY','no','ok','-91','6','V6.0.10','boot','15','45.9','0','0','-10','0','POWERON','8','0','0','16169007001766',B,X,'windsonic',''),
-    S('2026-11-30 16:17:46','st-e16bc0','24.8','3.231','-1','DAY','no','ok','-89','3','V6.0.10','boot','17','46.7','0','0','-12','0','POWERON','2','0','0','16169007001766',B,X,'windsonic',''),
-    S('2026-11-30 13:11:15','st-e23864','28','3.346','-1','DAY','no','ok','-86','1','V6.0.10','boot','16','74.8','0','0','-10','0','POWERON','6','0','0','16169007014397',B,X,'windsonic',''),
-    S('2026-11-30 13:05:47','st-6fe514','28.6','3.399','-1','DAY','yes','ok','-95','7','V6.0.10','','15','74.8','0','0','-11','0','DEEPSLEEP','8','0','0','16169006971225',R,N,'windsonic',''),
-    S('2026-11-30 13:01:42','st-6fe514','28.4','3.326','-1','DAY','no','ok','-90','7','V6.0.10','survival','51','74.7','0','0','-12','0','DEEPSLEEP','6','0','6','16169006971225','SURVIVAL — critical battery','⚠ critical','windsonic','')
-  ];
-  const fleetNow = [
-    ['st-e28a2c','No data in — last wind over 90 min ago','⚠ No data','4d ago'],
-    ['st-6fe514',R,N,'11h ago'],['st-dbb54c',B,X,'3h ago'],['st-e16b78',B,X,'2h ago'],['st-e16bc0',R,N,'11h ago'],
-    ['st-e1d77c',R,N,'11h ago'],['st-e1ea44',R,N,'22 min ago'],['st-e23864',R,N,'46 min ago'],['st-e23888',R,N,'11h ago'],
-    ['st-e239fc',R,N,'11h ago'],['st-e23a0c',R,N,'11h ago'],['st-e3820c',R,N,'11h ago']
-  ];
-  const WH = ['Timestamp (NZT)','Direction (°)','Avg Speed (kt)','Peak Gust (kt)','Battery (V)','Battery (%)','Valid Samples','Source','Station','Temp (°C)','Pressure (hPa)','Humidity (%)'];
-  const wind = [
-    ['2026-12-01 17:55:13','40.2','0.75','1.48','3.208','','60','LTE-M','st-e16bc0','20.7','1003.9','56.6'],
-    ['2026-12-01 17:55:01','328','0.04','0.1','3.61','100','61','WiFi','st-e16b78','24.3','1003.5','52.3'],
-    ['2026-12-01 17:55:01','213.2','17.72','21.32','4.071','85.2','60','LTE-M','st-e3820c','','',''],
-    ['2026-12-01 17:54:59','','0','0','3.376','','56','WiFi','st-dbb54c','33.4','1012.4','62.2'],
-    ['2026-12-01 17:54:59','50.2','0.8','1.75','3.305','85.7','60','LTE-M','st-e1d77c','20.2','1003.9','62.3'],
-    ['2026-12-01 17:54:36','268.4','2.96','9.02','3.316','100','60','LTE-M','st-e1ea44','20.9','1003.2','70.3'],
-    ['2026-12-01 17:54:32','250.1','3.03','8.38','3.331','95','60','LTE-M','st-e23a0c','20.8','1003.6','70.9'],
-    ['2026-12-01 17:54:32','263.1','2.56','9.7','3.357','','60','LTE-M','st-e23864','21.7','1003.4','65.2'],
-    ['2026-12-01 17:54:29','267.1','2.92','8.46','3.28','','60','LTE-M','st-6fe514','21.6','1003.5','72.1'],
-    ['2026-12-01 17:54:26','219.5','3.34','9.03','3.335','95.9','60','LTE-M','st-e239fc','20.7','1003.4','65'],
-    ['2026-12-01 17:54:23','1.3','1.1','3.56','3.318','94.7','60','LTE-M','st-e23888','19.7','1002.9','87.1']
-  ];
-  return { ok:true, generated:'2026-12-01 17:56:00', tz:'Pacific/Auckland', lastWind:{h:WH, r:wind},
-    settings:{h:SH,r:units}, status:{h:STH,r:status}, fleetNow:{h:['Station','Event','Normal?','Last seen'],r:fleetNow} };
-})();
+// Batch 1: the baked-in copy of the fleet is gone. With no connection the console shows an empty
+// "connect" state - a stale fleet that looks live was worse than no fleet.
+const SNAPSHOT = { ok:true, generated:'', tz:'Pacific/Auckland', lastWind:{h:[],r:[]}, lastWifi:{h:[],r:[]},
+  settings:{h:['Station'],r:[]}, status:{h:['Timestamp','Station'],r:[]}, fleetNow:{h:['Station'],r:[]}, queue:{h:[],r:[]} };
 
 /* ===================== config ===================== */
 const DEFAULT_CHECKS = [
@@ -557,7 +483,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-02 08:10';   // bump on every published change - shown in the header
+const BUILD = '2026-12-02 09:30';   // bump on every published change - shown in the header
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -623,6 +549,7 @@ function buildUnits(){
   for (const r of ST){ r._t = parseTs(r.Timestamp); (STATUS_BY[r.Station] ||= []).push(r); }
   Object.values(STATUS_BY).forEach(a => a.sort((x,y)=>(y._t||0)-(x._t||0)));
   const latest = cfg.latestFw;
+  buildQueue();
   UNITS = S.filter(r => /^st-/.test(r.Station)).map(s => {
     const rows = STATUS_BY[s.Station] || [];
     const full = rows.find(r => r.Wake !== 'boot event' && r['Uptime s'] !== '') || {};
@@ -866,15 +793,15 @@ async function loadData(quiet){
     try { DATA = await getJSON({cmd:'dashboard'}); SOURCE = 'live'; NOW = Date.now(); }
     catch(e){ if (!DATA || SOURCE!=='live'){ DATA = SNAPSHOT; SOURCE = 'snapshot'; } toast('Live data failed: ' + e.message, 5000); }
   } else { DATA = SNAPSHOT; SOURCE = 'snapshot'; }
-  if (SOURCE === 'snapshot'){ TZ = SNAPSHOT.tz; NOW = parseTs(SNAPSHOT.generated); }
+  if (SOURCE === 'snapshot'){ TZ = SNAPSHOT.tz; NOW = Date.now(); }
   HIST_CACHE = {};
   buildUnits(); renderAll();
   const sb = $('#snapBanner'); sb.hidden = SOURCE === 'live';
-  if (SOURCE !== 'live') sb.innerHTML = `<div class="row"><b style="flex:1;min-width:240px">You're looking at a saved copy of the fleet from ${esc(String(DATA.generated).slice(0,16))} NZT, not live data. Nothing here updates, and buttons can't send commands.</b>
-    <button class="btn sm pri" onclick="showTab('setup')">Connect live data</button></div>
+  if (SOURCE !== 'live') sb.innerHTML = `<div class="row"><b style="flex:1;min-width:240px">Not connected. Nothing is shown and no command can be sent until the console is connected to the fleet sheet.</b>
+    <button class="btn sm pri" onclick="showTab('setup')">Connect</button></div>
     <div class="small" style="margin-top:4px">Ask whoever manages the fleet for the console's setup link (Setup → Copy setup link), and open it in a normal browser window. Private/Incognito windows forget it when closed.</div>`;
   $('#srcDot').className = 'dot ' + (SOURCE==='live' ? 'good' : 'warn');
-  $('#srcText').textContent = SOURCE==='live' ? `Live · ${new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}` : `Snapshot · ${DATA.generated.slice(0,16)} NZT`;
+  $('#srcText').textContent = SOURCE==='live' ? `Live · ${new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}` : 'Not connected';
   $('#srcPill').title = SOURCE==='live' ? 'Reading the fleet sheet through Apps Script' : 'Built-in copy of the sheet. Connect live data in Setup.';
 }
 async function checkLatest(){
@@ -888,6 +815,24 @@ async function checkLatest(){
 
 /* ===================== command layer ===================== */
 let CMDLOG = store.get(LOG_KEY, []);
+let QUEUE = [], PEND = {};   // batch 1: shared command queue from the sheet (GS74) + pending commands per unit
+function buildQueue(){
+  QUEUE = tableObjs(DATA?.queue);
+  PEND = {};
+  for (const q of QUEUE) if (q.State === 'queued' || q.State === 'sent') (PEND[q.Station] ||= []).push(q);
+}
+async function refreshQueue(){
+  if (SOURCE !== 'live') return;
+  try { const j = await getJSON({cmd:'dash_queue'}); DATA.queue = j.queue; buildQueue(); renderCmdLog(); renderUnitTable(); if (typeof CUR !== 'undefined' && CUR && BY[CUR]) renderPending(CUR); } catch(e){}
+}
+const Q_STATE = { queued:['warn','Queued - waiting its turn'], sent:['warn','Sent - waiting for the unit to confirm'], delivered:['good','Delivered'],
+  unconfirmed:['','Sent, not confirmed (firmware older than V7.4.1 cannot confirm)'], expired:['bad','No confirmation - expired'], cancelled:['','Cancelled'] };
+function renderPending(id){
+  const el = $('#uActNote'); if (!el) return;
+  const p = PEND[id] || [];
+  const base = (SOURCE==='live' || cfg.route==='aio') ? 'Commands are queued and go out one at a time; each is confirmed by the unit on its next wake.' : 'Not connected. Connect in Setup to send commands.';
+  el.innerHTML = (p.length ? `<b>${p.length} command${p.length===1?'':'s'} pending:</b> ` + p.map(q => `<span class="mono">${esc(q.Command)}</span> (${esc(q.State)})`).join(' · ') + '<br>' : '') + esc(base);
+}
 const RISKY = { restart:'Reboots the unit. It will be offline for about a minute.', 'store=1':'Parks the unit in STORAGE: radio-dark until sun or a magnet wakes it. You cannot reach it remotely until then.', 'otarevert=1':'Rolls the unit back to its previous firmware and reboots it.' };
 // NB: the command travels as &command= - Apps Script reserves the parameter names 'c' and 'sid'.
 async function sendCommand(station, c){
@@ -895,7 +840,9 @@ async function sendCommand(station, c){
   try {
     if (cfg.route === 'script'){
       if (!cfg.endpoint || !cfg.token) throw new Error('Connect live data in Setup to send commands');
-      const j = await getJSON({cmd:'dash_send', station, command: c}); entry.ok = true; entry.msg = 'sent via ' + j.feed;
+      const j = await getJSON({cmd:'dash_send', station, command: c}); entry.ok = true;
+      entry.msg = j.state === 'queued' ? 'queued #' + j.id : 'sent via ' + j.feed;
+      refreshQueue();
     } else {
       if (!cfg.aioKey) throw new Error('Add an AIO key in Setup for direct mode');
       const value = station === 'ALL' ? c : `@${station} ${c}`;
@@ -1277,6 +1224,23 @@ function renderConsole(){
   renderUnitTable(); renderCmdLog();
 }
 function renderCmdLog(){
+  if (SOURCE === 'live' && DATA?.queue){
+    $('#clrLog').hidden = true;
+    $('#cmdlog').innerHTML = QUEUE.length ? QUEUE.slice(0,15).map(q => { const [cls, txt] = Q_STATE[q.State] || ['', q.State];
+      const live = q.State === 'queued' || q.State === 'sent';
+      return `<li><span class="dot ${cls}"></span><div class="body">
+        <div><b>${esc(q.Station === 'ALL' ? 'All units' : (BY[q.Station]?.label || q.Station))}</b> <span class="mono">${esc(q.Command.length>60?q.Command.slice(0,60)+'…':q.Command)}</span></div>
+        <div class="d">${esc(ago(parseTs(q.Created)))} · ${esc(txt)}${Number(q.Tries) > 1 ? ` · try ${esc(q.Tries)}` : ''}${q.Note ? ` · ${esc(q.Note)}` : ''}</div></div>
+        ${live ? `<div class="row"><button class="btn sm" data-qcancel="${esc(q.ID)}">Cancel</button></div>` : ''}</li>`; }).join('')
+      : '<div class="empty">No commands yet.</div>';
+    $('#cmdlog').querySelectorAll('[data-qcancel]').forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try { await getJSON({cmd:'dash_cancel', id: b.dataset.qcancel}); toast('Command cancelled'); } catch(e){ toast('Could not cancel: ' + e.message, 5000); }
+      refreshQueue();
+    });
+    return;
+  }
+  $('#clrLog').hidden = false;
   $('#cmdlog').innerHTML = CMDLOG.length ? CMDLOG.slice(0,12).map(e => `<li><span class="dot ${e.ok?'good':'bad'}"></span><div class="body">
     <div><b>${esc(BY[e.station]?.label || e.station)}</b> <span class="mono">${esc(e.c.length>60?e.c.slice(0,60)+'…':e.c)}</span></div>
     <div class="d">${new Date(e.t).toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})} · ${esc(e.msg)}</div></div></li>`).join('')
@@ -1297,7 +1261,7 @@ function renderUnitTable(){
     (list.length ? list.map(u => { const [c,t] = statusOf(u); return `<tr style="${u.dormant?'opacity:.55':''}">
       <td><input type="checkbox" data-sel="${u.id}" ${SEL.has(u.id)?'checked':''} aria-label="Select ${esc(u.label)}"></td>
       <td><span class="link" data-open="${u.id}"><b>${esc(u.label)}</b></span><div class="faint mono" style="font-size:11.5px">${u.id}</div></td>
-      <td><span class="row" style="gap:6px;flex-wrap:nowrap"><span class="dot ${c}"></span>${esc(t)}</span></td>
+      <td><span class="row" style="gap:6px;flex-wrap:nowrap"><span class="dot ${c}"></span>${esc(t)}</span>${PEND[u.id] ? `<div class="faint" style="font-size:11.5px">${PEND[u.id].length} command${PEND[u.id].length===1?'':'s'} pending</div>` : ''}</td>
       <td class="mono">${esc(u.fw)}</td><td>${pathChip(u.path)}</td>
       <td class="num">${u.battV!=null ? u.battV.toFixed(2)+' V' : '<span class="faint">—</span>'}</td>
       <td>${u.rsrp!=null ? u.rsrp+' dBm'+signalBars(u.rsrp) : '<span class="faint">—</span>'}${u.cinr!=null?`<span class="faint"> · CINR ${u.cinr}</span>`:''}</td>
@@ -1438,7 +1402,7 @@ function renderUnit(){
   const A = [['settings','Settings…'],['rename','Rename'],['status','Request status'],['update',`Update to ${cfg.latestFw}`, !u.behind],['creds','Push WiFi creds'],['bandscan','Band scan'],['iccid','Request SIM ICCID', false, false, cmpVer(u.fw, cfg.iccidMinFw) < 0 ? `Needs firmware ${cfg.iccidMinFw}+` : ''],['diroffset','Dir offset'],['backhaul','Backhaul'],['daymode', u.s.Force && u.s.Force !== '0' ? `Day/night: forced ${u.s.Force === '1' ? 'day' : 'night'}` : 'Day/night mode'],['restart','Restart','',1],['storage','Storage','',1],['revert','Revert firmware','',1]];
   if (u.storage) A.splice(A.findIndex(x => x[0]==='storage'),1,['unstore','Unpark']);
   $('#uActions').innerHTML = A.map(([a,l,dis,d,tip]) => `<button class="btn ${d?'danger':''} ${a==='update'&&u.path==='remote'?'pri':''}" data-ua="${a}" ${dis?'disabled title="Already on latest"':''} ${tip?`title="${esc(tip)}"`:''}>${esc(l)}${tip?' <span class="faint" style="font-size:11.5px">· '+esc(cfg.iccidMinFw)+'+</span>':''}</button>`).join('');
-  $('#uActNote').textContent = (SOURCE==='live' || cfg.route==='aio') ? 'Commands go out on the next wake. Units check the command feed each cycle.' : 'Showing the built-in snapshot. Connect live data in Setup to send commands.';
+  renderPending(u.id);
   renderEvents();
   renderHistory();
 }
