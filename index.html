@@ -504,7 +504,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-02 09:37';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-02 09:46';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -962,13 +962,14 @@ const ACT = {
   async creds(ids){
     const pre = ids.length === 1 ? (BY[ids[0]].ssid || '') : '';
     // Units with a network saved in the sheet, to copy from: proven ones first.
-    const srcs = (SOURCE === 'live' && cfg.route === 'script') ? UNITS.filter(x => x.wifiRec && x.wifiRec.ssid && !(ids.length === 1 && x.id === ids[0]))
+    const canCopy = SOURCE === 'live' && cfg.route === 'script';
+    const srcs = canCopy ? UNITS.filter(x => x.wifiRec && x.wifiRec.ssid && !(ids.length === 1 && x.id === ids[0]))
       .sort((a,b) => (b.wifi?.s === 'proven') - (a.wifi?.s === 'proven') || a.label.localeCompare(b.label)) : [];
     const res = await modal(`<h2>Push WiFi credentials</h2>
       <div class="muted">To ${ids.length===1 ? esc(BY[ids[0]].label) : ids.length+' units'}. The password travels in plain text on the command feed, so use a guest or IoT network.</div>
       <div class="faint small" style="margin-top:6px">Check the network name exactly (it's case-sensitive and must be a 2.4 GHz network). What you send is saved in the sheet against each unit, so it can be copied to other units later.</div>
       <div class="stack" style="margin-top:12px">
-        ${srcs.length ? `<label class="field"><span>Network</span><select id="mFrom"><option value="">Type the details in</option>${srcs.map(x => `<option value="${x.id}">Copy from ${esc(x.label)} · ${esc(x.wifiRec.ssid)} · ${esc(wifiWord(x))}${x.wifiRec.pw ? '' : ' · no password saved'}</option>`).join('')}</select></label><div id="mFromNote" class="faint small" hidden></div>` : ''}
+        ${canCopy ? `<label class="field"><span>Network</span><select id="mFrom"><option value="">Type the details in</option>${srcs.map(x => `<option value="${x.id}">Copy from ${esc(x.label)} · ${esc(x.wifiRec.ssid)} · ${esc(wifiWord(x))}${x.wifiRec.pw ? '' : ' · no password saved'}</option>`).join('')}</select></label><div id="mFromNote" class="faint small" ${srcs.length ? 'hidden' : ''}>${srcs.length ? '' : (DATA && DATA.wifiRec ? 'No other unit has a network saved yet, so there is nothing to copy. Details you send from here are saved, and that unit then appears in this list.' : 'Copying from another unit needs script GS75 or later. The connected script is older, so redeploy it.')}</div>` : ''}
         ${(() => { const seen = ids.length === 1 ? seenNetworks(BY[ids[0]]) : []; return seen.length ? `<div class="field"><span>Networks the unit could see last time (tap to use the exact name)</span><div class="row">${seen.map(n => `<button type="button" class="btn sm mono" data-ssid="${esc(n)}">${esc(n)}</button>`).join('')}</div></div>` : ''; })()}
         <label class="field"><span>Network (SSID), exactly as it appears in a WiFi scan</span><input type="text" id="mSsid" value="${esc(pre)}" maxlength="32" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></label>
         <label class="field"><span>Password</span><input type="password" id="mPw" maxlength="63"></label>
@@ -998,7 +999,7 @@ const ACT = {
           s.disabled = p.disabled = !!x; p.value = '';
           p.placeholder = x ? (x.wifiRec.pw ? 'copied from the sheet' : 'none saved (open network)') : '';
           if (x) s.value = x.wifiRec.ssid; else s.value = pre;
-          fn.hidden = !x;
+          fn.hidden = !x && srcs.length > 0;
           if (x) fn.innerHTML = x.wifi?.s === 'fail' ? `<span style="color:var(--warn)">${esc(x.label)}'s WiFi is failing (${esc(x.wifi.why)}), so these details may be wrong.</span>`
             : x.wifi?.s === 'proven' ? `These details are working on ${esc(x.label)}.` : `These details are saved for ${esc(x.label)} but not proven to work yet.`;
           v(); if (x) { e.innerHTML = ''; b.disabled = false; }
