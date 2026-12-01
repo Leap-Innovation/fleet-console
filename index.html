@@ -176,6 +176,7 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
   <button role="tab" data-tab="setup">Setup</button>
 </nav>
 <main>
+<div class="banner" id="snapBanner" hidden></div>
 
 <!-- ============ CONSOLE ============ -->
 <section data-view="console" class="on stack">
@@ -333,7 +334,7 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
             <label class="field"><span>Battery</span><select id="cfChem"><option value="">Keep</option><option value="1">LiFePO4</option><option value="0">Li-ion</option></select></label>
             <label class="field"><span>Backhaul</span><select id="cfBackhaul"><option value="">Keep</option><option value="cellular">Cellular</option><option value="auto">Auto (WiFi, fall back to cellular)</option><option value="wifi">WiFi</option></select></label>
             <label class="field"><span>Direction offset (°)</span><input type="number" id="cfDir" min="-359" max="359" placeholder="Keep"></label>
-            <label class="field"><span>Site WiFi network</span><input type="text" id="cfSsid" maxlength="32" placeholder="Optional"></label>
+            <label class="field"><span>Site WiFi network</span><input type="text" id="cfSsid" maxlength="32" placeholder="Optional, exact name" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></label>
             <label class="field"><span>WiFi password</span><input type="password" id="cfPw" maxlength="63" autocomplete="off"></label>
           </div>
           <label class="inline"><input type="checkbox" id="cfForce" checked> Make sure force mode is off (<span class="mono">force=0</span>)</label>
@@ -415,6 +416,7 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
       </div>
       <label class="field"><span>First firmware that answers <span class="mono">iccid</span></span><input type="text" id="cIccidMin" class="mono"></label>
       <label class="field"><span>First firmware that answers <span class="mono">wifitest</span></span><input type="text" id="cWifiTestMin" class="mono"></label>
+      <label class="field"><span>First firmware that knows its name (<span class="mono">name=</span>)</span><input type="text" id="cNameMin" class="mono"></label>
       <label class="inline"><input type="checkbox" id="cAutoLatest"> Check GitHub releases for the latest version on load</label>
       <label class="field"><span>OTA URL pattern (<span class="mono">{v}</span> = version)</span><input type="text" id="cOtaPat" class="mono"></label>
     </div>
@@ -540,7 +542,7 @@ const DEFAULT_CHECKS = [
 ].join('\n');
 const DEFAULTS = {
   endpoint:'https://script.google.com/macros/s/AKfycbxcySVyh-qi_RS4al9aeRdJeT2cls1fgG8pth3qNMKxij1vaMCwVRwQz6l9is5bHV9R/exec', token:'', refreshMin:2, route:'script', aioUser:'Leap_Innovation', cmdFeed:'burns-rock-cmd', aioKey:'',
-  latestFw:'V7.0.1', wifiOtaMinFw:'V6.0.10', iccidMinFw:'V7.1.0', wifiTestMinFw:'V7.2.0', autoLatest:true,
+  latestFw:'V7.0.1', wifiOtaMinFw:'V6.0.10', iccidMinFw:'V7.1.0', wifiTestMinFw:'V7.2.0', nameMinFw:'V7.3.0', autoLatest:true,
   otaPattern:'https://github.com/Leap-Innovation/predictwind-firmware-releases/releases/download/{v}/PredictWInd_Weatherstation_Pro_{v}.pws',
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
@@ -633,6 +635,7 @@ function buildUnits(){
       charging: full.Charging || '', fault: full.Fault || '', reset: full.Reset || any.Reset || '', crumb: crumbRow.Crumb || '',
       uptime: num(full['Uptime s']), pchg: num(full['Peak chg mA']), pload: num(full['Peak load mA']), sun: num(full['Sun °']),
       eco: num(full['ECO on V']), surv: num(full['Surv on V']), svn: full['Modem SVN'] || '',
+      unitName: (DATA.names || {})[s.Station] ?? null,
       wifiDataT: LWF[s.Station] || (w && /wifi/i.test(w.Source||'') ? w._t : null),
       bh: full.Backhaul || '', wfail: num(full['WiFi fails']),
       wtest: (() => { const r = rows.find(x => x['WiFi test']); if (!r) return null; const t = r['WiFi test']; return { t: r._t, ok: /^✓/.test(t) ? 1 : /^…/.test(t) ? 2 : 0, txt: t.replace(/^[✓✗…]\s*/, ''), ssid: r['WiFi SSID'] || '', rssi: num(r['WiFi RSSI']) }; })(),
@@ -671,6 +674,19 @@ function wifiStateOf(u){
   if (u.ssid) return { s:'untested', why: 'network on record, not proven yet', ssid: u.ssid };
   return { s:'none', why: 'no WiFi set up' };
 }
+const nameFromLabel = (label, st) => { const nm = String(label || '').replace(/[^\x20-\x7E]/g, '').replace(/["\\|]/g, '').trim().slice(0, 24).trim(); return nm && nm !== st ? nm : ''; };
+function nameState(u){
+  if (cmpVer(u.fw, cfg.nameMinFw) < 0) return { s:'old', t:`needs firmware ${cfg.nameMinFw}+` };
+  const want = nameFromLabel(u.label, u.id);
+  if (u.unitName == null) return { s:'unknown', t: want ? `will be set to '${want}'` : 'no name set' };
+  if (u.unitName === want) return { s:'ok', t: want ? `'${want}' on the unit` : 'no name' };
+  return { s:'sync', t: `unit has '${u.unitName || '(none)'}', updating to '${want || '(none)'}'` };
+}
+function seenNetworks(u){
+  const src = [u.wtest?.txt, u.upd].filter(Boolean).join(' ');
+  const m = src.match(/\(sees: ([^)]*)\)/); if (!m || m[1] === 'nothing') return [];
+  return [...new Set(m[1].split(',').map(x => x.trim()).filter(Boolean))];
+}
 const WIFI_UI = { proven:['good','WiFi proven'], fail:['bad','WiFi failing'], pending:['','WiFi check pending'], untested:['warn','WiFi untested'], none:['','No WiFi'] };
 const wifiChip = u => `<span class="chip ${WIFI_UI[u.wifi.s][0]}">${WIFI_UI[u.wifi.s][1]}</span>`;
 function updatePath(u){
@@ -708,6 +724,7 @@ function issuesFor(u){
   }
   if (u.wifi.s === 'fail') add(2, 'WiFi failing', `${u.wifi.why}${u.wifi.ssid ? ` · '${u.wifi.ssid}'` : ''}${u.wifi.t ? ` · ${ago(u.wifi.t)}` : ''}`, [['creds','Push creds'], ['wifitest','Test']]);
   else if (u.wifi.s === 'pending') add(0, 'WiFi check pending', u.wifi.why);
+  if (/queued for next daylight/i.test(u.upd)) add(0, 'Update queued', 'Runs at the unit\'s next daylight wake.');
   if (/probation/i.test(u.upd)) add(0, 'Update on probation', 'New firmware is running on probation. Check it reports normally after the next reboot.', [['status','Status']]);
   if (u.rsrp != null && u.rsrp < -110 && !u.offline) add(1, 'Weak signal', `RSRP ${u.rsrp} dBm`, [['bandscan','Band scan']]);
   if ((u.txf ?? 0) >= 5) add(1, 'Transmit failures', `${u.txf} failed sends recently`);
@@ -741,6 +758,10 @@ async function loadData(quiet){
   if (SOURCE === 'snapshot'){ TZ = SNAPSHOT.tz; NOW = parseTs(SNAPSHOT.generated); }
   HIST_CACHE = {};
   buildUnits(); renderAll();
+  const sb = $('#snapBanner'); sb.hidden = SOURCE === 'live';
+  if (SOURCE !== 'live') sb.innerHTML = `<div class="row"><b style="flex:1;min-width:240px">You're looking at a saved copy of the fleet from ${esc(String(DATA.generated).slice(0,16))} NZT, not live data. Nothing here updates, and buttons can't send commands.</b>
+    <button class="btn sm pri" onclick="showTab('setup')">Connect live data</button></div>
+    <div class="small" style="margin-top:4px">Ask whoever manages the fleet for the console's setup link (Setup → Copy setup link), and open it in a normal browser window. Private/Incognito windows forget it when closed.</div>`;
   $('#srcDot').className = 'dot ' + (SOURCE==='live' ? 'good' : 'warn');
   $('#srcText').textContent = SOURCE==='live' ? `Live · ${new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}` : `Snapshot · ${DATA.generated.slice(0,16)} NZT`;
   $('#srcPill').title = SOURCE==='live' ? 'Reading the fleet sheet through Apps Script' : 'Built-in copy of the sheet. Connect live data in Setup.';
@@ -762,7 +783,7 @@ async function sendCommand(station, c){
   try {
     if (cfg.route === 'script'){
       if (!cfg.endpoint || !cfg.token) throw new Error('Connect live data in Setup to send commands');
-      const j = await getJSON({cmd:'dash_send', station, c}); entry.ok = true; entry.msg = 'sent via ' + j.feed;
+      const j = await getJSON({cmd:'dash_send', station, command: c})   // 'c' and 'sid' are reserved by Apps Script; entry.ok = true; entry.msg = 'sent via ' + j.feed;
     } else {
       if (!cfg.aioKey) throw new Error('Add an AIO key in Setup for direct mode');
       const value = station === 'ALL' ? c : `@${station} ${c}`;
@@ -846,7 +867,8 @@ const ACT = {
       <div class="muted">To ${ids.length===1 ? esc(BY[ids[0]].label) : ids.length+' units'}. The password travels in plain text on the command feed, so use a guest or IoT network.</div>
       <div class="faint small" style="margin-top:6px">Check the network name exactly (it's case-sensitive and must be a 2.4 GHz network). All units share one command feed that keeps only the latest command, so send one thing at a time and wait for the result before the next.</div>
       <div class="stack" style="margin-top:12px">
-        <label class="field"><span>Network (SSID)</span><input type="text" id="mSsid" value="${esc(pre)}" maxlength="32"></label>
+        ${(() => { const seen = ids.length === 1 ? seenNetworks(BY[ids[0]]) : []; return seen.length ? `<div class="field"><span>Networks the unit could see last time (tap to use the exact name)</span><div class="row">${seen.map(n => `<button type="button" class="btn sm mono" data-ssid="${esc(n)}">${esc(n)}</button>`).join('')}</div></div>` : ''; })()}
+        <label class="field"><span>Network (SSID), exactly as it appears in a WiFi scan</span><input type="text" id="mSsid" value="${esc(pre)}" maxlength="32" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></label>
         <label class="field"><span>Password</span><input type="password" id="mPw" maxlength="63"></label>
         <label class="inline"><input type="checkbox" id="mThenUpd"> Then update the firmware over this WiFi</label>
         <div class="faint small">The update goes as one self-contained command (<span class="mono">wifiget</span>, network + password + file), so it still works if the stored details didn't land first.</div>
@@ -855,7 +877,18 @@ const ACT = {
       <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-ok disabled>Send</button></div>`,
       { onOpen: m => {
         const s=m.querySelector('#mSsid'), p=m.querySelector('#mPw'), b=m.querySelector('[data-ok]'), e=m.querySelector('#mErr');
-        const v = () => { const bad = /\|/.test(s.value+p.value); e.textContent = bad ? 'The | character is not allowed.' : ''; b.disabled = !s.value.trim() || bad; };
+        const seen = ids.length === 1 ? seenNetworks(BY[ids[0]]) : [];
+        m.querySelectorAll('[data-ssid]').forEach(x => x.onclick = () => { s.value = x.dataset.ssid; v(); p.focus(); });
+        const v = () => {
+          const bad = /\|/.test(s.value+p.value), val = s.value;
+          const near = seen.find(n => n !== val && n.trim().toLowerCase() === val.trim().toLowerCase());
+          e.innerHTML = bad ? 'The | character is not allowed.'
+            : /^\s|\s$/.test(val) ? '<span style="color:var(--warn)">The name starts or ends with a space. Check that\'s really part of it.</span>'
+            : near ? `<span style="color:var(--warn)">The unit saw <b class="mono">${esc(near)}</b>. Names are case-sensitive.</span> <button type="button" class="btn sm" id="mUseNear">Use that</button>`
+            : (seen.length && val && !seen.includes(val)) ? '<span class="faint">Not in the list the unit saw last time. Fine if it\'s for a different site.</span>' : '';
+          const un = m.querySelector('#mUseNear'); if (un) un.onclick = () => { s.value = near; v(); };
+          b.disabled = !val.trim() || bad;
+        };
         s.oninput = p.oninput = v; v();
         m.__collect = () => ({ssid:s.value.trim(), pw:p.value, upd:m.querySelector('#mThenUpd').checked});
       }});
@@ -866,7 +899,10 @@ const ACT = {
       // The shared command feed keeps only its latest value, so give each unit time to collect the creds,
       // then send ONE self-contained update command (wifiget = network + password + file, like the hotspot method).
       for (let s = 20; s > 0; s--) { toast(`Waiting ${s} s so the unit can collect the WiFi details before the update…`, 1500); await sleep(1000); }
-      await sendMany(ids, `wifiget=${res.ssid}|${res.pw}|${otaUrl(cfg.latestFw)}`, 'Firmware update over WiFi');
+      // Firmware: wifiget is refused at night; wifiupdate is queued in NVS and runs at the next daylight wake.
+      const night = ids.filter(id => /NIGHT|ECO|SURVIVAL/i.test(BY[id]?.mode || '')), day = ids.filter(id => !night.includes(id));
+      if (day.length) await sendMany(day, `wifiget=${res.ssid}|${res.pw}|${otaUrl(cfg.latestFw)}`, 'Firmware update over WiFi');
+      if (night.length){ if (day.length) await sleep(1500); await sendMany(night, 'wifiupdate=' + otaUrl(cfg.latestFw), 'Firmware update (queued for daylight)'); toast(`${night.length} unit${night.length===1?' is':'s are'} in night mode: the update is queued and runs at the next daylight wake.`, 7000); }
     }
     if (n && ids.length === 1) watchWifi(ids[0], t0, 'creds', res.ssid);
   },
@@ -897,6 +933,25 @@ const ACT = {
     const t0 = Date.now(), n = await sendMany(ok.map(u => u.id), 'wifitest', 'WiFi test');
     if (n && ok.length === 1) watchWifi(ok[0].id, t0, 'test');
     return n;
+  },
+  async rename(ids){
+    const u = BY[ids[0]]; if (!u) return;
+    if (SOURCE !== 'live') return toast('Connect live data in Setup first');
+    const r = await modal(`<h2>Rename ${esc(u.label)}</h2>
+      <div class="muted">Changes the Label in Fleet Settings. ${cmpVer(u.fw, cfg.nameMinFw) >= 0 ? 'The unit picks up the new name too, and shows it on its WiFi network and page.' : `The unit itself shows names from firmware ${esc(cfg.nameMinFw)}.`}</div>
+      <label class="field" style="margin-top:12px"><span>Name (up to 24 characters; " \\ | are dropped)</span><input type="text" id="mName" maxlength="40" value="${esc(u.label === u.id ? '' : u.label)}"></label>
+      <div class="faint small" id="mNamePrev"></div>
+      <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-ok>Rename</button></div>`,
+      { onOpen: m => { const i = m.querySelector('#mName'), pv = m.querySelector('#mNamePrev');
+        const upd = () => { const nm = nameFromLabel(i.value, u.id); pv.textContent = nm && nm !== i.value.trim() ? `The unit will show: ${nm}` : ''; };
+        i.oninput = upd; upd(); m.__collect = () => i.value.trim(); } });
+    if (r == null || r === '') return;
+    try {
+      await getJSON({cmd:'dash_label', station:u.id, label:r});
+      const nm = nameFromLabel(r, u.id);
+      if (cmpVer(u.fw, cfg.nameMinFw) >= 0 && nm) await sendCommand(u.id, 'name=' + nm);
+      toast(`Renamed to ${r}`); loadData(true);
+    } catch(e){ toast('Rename failed: ' + e.message); }
   },
   async diroffset(ids){
     const u = BY[ids[0]];
@@ -1044,7 +1099,8 @@ function renderUnit(){
   const u = BY[CUR]; if (!u) return;
   const [c,t] = statusOf(u);
   $('#uTitle').textContent = u.label;
-  $('#uSub').textContent = `${u.id} · ${u.deploy || 'no deployment set'} · ${u.sensor || 'sensor ?'}`;
+  const NS = nameState(u);
+  $('#uSub').innerHTML = `${esc(u.id)} · ${esc(u.deploy || 'no deployment set')} · ${esc(u.sensor || 'sensor ?')} · <span class="${NS.s==='ok'?'':'faint'}" title="Name shown on the unit's WiFi network and page">${NS.s==='ok' ? '✓ ' : ''}name: ${esc(NS.t)}</span>`;
   $('#uChips').innerHTML = `<span class="chip ${c}">${esc(t)}</span>${pathChip(u.path)}<span class="chip mono">${esc(u.fw)}</span>`;
   const bar = (v, lo, hi) => { if (v==null) return ''; const n = Math.max(0, Math.min(4, Math.round((v-lo)/(hi-lo)*4))); const cl = n>=3?'good':n===2?'warn':'bad'; return `<span class="bars ${cl}">${[5,8,11,14].map((h,i)=>`<i class="${i<n?'on':''}" style="height:${h}px"></i>`).join('')}</span>`; };
   const viaWifi = u.otaProven ? 'WiFi proven for updates' : '';
@@ -1085,7 +1141,7 @@ function renderUnit(){
     ['Last update result', u.upd ? esc(u.upd) : null],
     ['Last seen', `${ago(u.lastSeen)} <span class="faint">· ${fmtTime(u.lastSeen)}</span>`]
   ]);
-  const A = [['status','Request status'],['update',`Update to ${cfg.latestFw}`, !u.behind],['creds','Push WiFi creds'],['bandscan','Band scan'],['iccid','Request SIM ICCID', false, false, cmpVer(u.fw, cfg.iccidMinFw) < 0 ? `Needs firmware ${cfg.iccidMinFw}+` : ''],['diroffset','Dir offset'],['backhaul','Backhaul'],['restart','Restart','',1],['storage','Storage','',1],['revert','Revert firmware','',1]];
+  const A = [['rename','Rename'],['status','Request status'],['update',`Update to ${cfg.latestFw}`, !u.behind],['creds','Push WiFi creds'],['bandscan','Band scan'],['iccid','Request SIM ICCID', false, false, cmpVer(u.fw, cfg.iccidMinFw) < 0 ? `Needs firmware ${cfg.iccidMinFw}+` : ''],['diroffset','Dir offset'],['backhaul','Backhaul'],['restart','Restart','',1],['storage','Storage','',1],['revert','Revert firmware','',1]];
   if (u.storage) A.splice(A.findIndex(x => x[0]==='storage'),1,['unstore','Unpark']);
   $('#uActions').innerHTML = A.map(([a,l,dis,d,tip]) => `<button class="btn ${d?'danger':''} ${a==='update'&&u.path==='remote'?'pri':''}" data-ua="${a}" ${dis?'disabled title="Already on latest"':''} ${tip?`title="${esc(tip)}"`:''}>${esc(l)}${tip?' <span class="faint" style="font-size:11.5px">· '+esc(cfg.iccidMinFw)+'+</span>':''}</button>`).join('');
   $('#uActNote').textContent = (SOURCE==='live' || cfg.route==='aio') ? 'Commands go out on the next wake. Units check the command feed each cycle.' : 'Showing the built-in snapshot. Connect live data in Setup to send commands.';
@@ -1683,7 +1739,11 @@ async function finishUnit(){
   if (SOURCE !== 'live') return toast('Connect live data in Setup first');
   const msgs = [];
   try {
-    if (BY[id]) { await getJSON({cmd:'dash_label', station:id, label:$('#rLabel').value.trim(), deploy:$('#rDeploy').value}); msgs.push('name and deployment saved'); }
+    const nm = nameFromLabel($('#rLabel').value, id);
+    if (nm && SER.open && cmpVer(WZ.ident.prodFw || '', cfg.nameMinFw) >= 0) {
+      msgs.push(await usbCmd('name=' + nm) ? `'${nm}' written to the unit` : 'the unit didn\'t confirm the name over USB (the sheet will push it)');
+    }
+    if (BY[id]) { await getJSON({cmd:'dash_label', station:id, label:$('#rLabel').value.trim(), deploy:$('#rDeploy').value}); msgs.push('name and deployment saved to the sheet'); }
     else msgs.push('not in Fleet Settings yet, so the name wasn\'t saved');
     await getJSON({cmd:'dash_bringup', rec: JSON.stringify(bringupRecord('commissioned'))}); msgs.push('record added to the Bring-up Log tab');
     $('#rState').textContent = msgs.join(' · ') + '.'; wzDone('finish'); loadData(true);
@@ -1695,7 +1755,7 @@ function fillSetup(){
   $('#cEndpoint').value = cfg.endpoint; $('#cToken').value = cfg.token; $('#cRefresh').value = cfg.refreshMin;
   $$('#cRoute button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === cfg.route));
   $('#cAioUser').value = cfg.aioUser; $('#cFeed').value = cfg.cmdFeed; $('#cAioKey').value = cfg.aioKey;
-  $('#cLatest').value = cfg.latestFw; $('#cWifiMin').value = cfg.wifiOtaMinFw; $('#cIccidMin').value = cfg.iccidMinFw; $('#cWifiTestMin').value = cfg.wifiTestMinFw; $('#cAutoLatest').checked = cfg.autoLatest; $('#cOtaPat').value = cfg.otaPattern;
+  $('#cLatest').value = cfg.latestFw; $('#cWifiMin').value = cfg.wifiOtaMinFw; $('#cIccidMin').value = cfg.iccidMinFw; $('#cWifiTestMin').value = cfg.wifiTestMinFw; $('#cNameMin').value = cfg.nameMinFw; $('#cAutoLatest').checked = cfg.autoLatest; $('#cOtaPat').value = cfg.otaPattern;
   $('#cFlashBaud').value = String(cfg.flashBaud); $('#cQuick').value = cfg.quick; $('#cTester').value = cfg.tester; $('#cEsptool').value = cfg.esptoolUrl;
   $('#tmQuick').innerHTML = cfg.quick.split(',').map(s=>s.trim()).filter(Boolean).map(c=>`<button class="btn sm mono" data-qc="${esc(c)}">${esc(c)}</button>`).join('');
 }
@@ -1703,7 +1763,7 @@ function readSetup(){
   Object.assign(cfg, {
     endpoint: $('#cEndpoint').value.trim(), token: $('#cToken').value.trim(), refreshMin: Math.max(0, +$('#cRefresh').value || 0),
     aioUser: $('#cAioUser').value.trim() || DEFAULTS.aioUser, cmdFeed: $('#cFeed').value.trim() || DEFAULTS.cmdFeed, aioKey: $('#cAioKey').value.trim(),
-    latestFw: $('#cLatest').value.trim() || DEFAULTS.latestFw, wifiOtaMinFw: $('#cWifiMin').value.trim() || DEFAULTS.wifiOtaMinFw, iccidMinFw: $('#cIccidMin').value.trim() || DEFAULTS.iccidMinFw, wifiTestMinFw: $('#cWifiTestMin').value.trim() || DEFAULTS.wifiTestMinFw, autoLatest: $('#cAutoLatest').checked,
+    latestFw: $('#cLatest').value.trim() || DEFAULTS.latestFw, wifiOtaMinFw: $('#cWifiMin').value.trim() || DEFAULTS.wifiOtaMinFw, iccidMinFw: $('#cIccidMin').value.trim() || DEFAULTS.iccidMinFw, wifiTestMinFw: $('#cWifiTestMin').value.trim() || DEFAULTS.wifiTestMinFw, nameMinFw: $('#cNameMin').value.trim() || DEFAULTS.nameMinFw, autoLatest: $('#cAutoLatest').checked,
     otaPattern: $('#cOtaPat').value.trim() || DEFAULTS.otaPattern, flashBaud: +$('#cFlashBaud').value,
     quick: $('#cQuick').value, tester: $('#cTester').value.trim(), esptoolUrl: $('#cEsptool').value.trim() || DEFAULTS.esptoolUrl
   });
