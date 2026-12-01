@@ -99,6 +99,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .chart .tip{position:absolute;pointer-events:none;background:var(--surface);border:1px solid var(--line-2);border-radius:6px;padding:6px 8px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.12);display:none;white-space:nowrap;z-index:3}
 .axis text{fill:var(--ink-3);font-size:11px} .axis line{stroke:var(--line)}
 .s-a{stroke:var(--ink);fill:none;stroke-width:1.8} .s-b{stroke:var(--ink-3);fill:none;stroke-width:1.6;stroke-dasharray:5 4}
+.ref-lbl{font-size:10.5px;stroke:none;paint-order:stroke} .ref-good-t{fill:var(--good)} .ref-bad-t{fill:var(--bad)} .ref-warn-t{fill:var(--warn)}
 .ref-warn{stroke:var(--warn);stroke-dasharray:3 4} .ref-good{stroke:var(--good);stroke-dasharray:6 4} .ref-bad{stroke:var(--bad);stroke-dasharray:3 4}
 /* matrix */
 .mx th:first-child,.mx td:first-child{position:sticky;left:0;background:var(--surface);z-index:1}
@@ -504,7 +505,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-02 10:37';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-02 11:42';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -1707,14 +1708,17 @@ async function renderHistory(){
   const A = await seriesFor(u.id, p, t0), B = hCmp && hCmp !== u.id ? await seriesFor(hCmp, p, t0) : null;
   const A2 = p2 ? await seriesFor(u.id, p2, t0) : null, B2 = p2 && B ? await seriesFor(hCmp, p2, t0) : null;
   if (renderHistory.tok !== token) return;
-  const refs = p.k==='batt' ? [{v:u.eco ?? (u.chem==='Li-ion'?3.6:3.15), c:'ref-good', t:'ECO'}, {v:u.surv ?? (u.chem==='Li-ion'?3.3:3.05), c:'ref-bad', t:'Survival'}]
-    : p.k==='rsrp' ? [{v:-110, c:'ref-bad', t:'Weak'}] : p.k==='cinr' ? [{v:0, c:'ref-bad', t:'Weak'}] : [];
+  // Reference lines belong to the axis of the quantity they mark, and say so.
+  const refsFor = (q, axis) => (q.k==='batt' ? [{v:u.eco ?? (u.chem==='Li-ion'?3.6:3.15), c:'ref-good', t:'ECO'}, {v:u.surv ?? (u.chem==='Li-ion'?3.3:3.05), c:'ref-bad', t:'Survival'}]
+    : q.k==='rsrp' ? [{v:-110, c:'ref-bad', t:'Weak signal'}] : q.k==='cinr' ? [{v:0, c:'ref-bad', t:'Weak signal'}] : [])
+    .map(r => Object.assign(r, { axis, unit: q.unit, label: `${r.t} ${r.v} ${q.unit}`.trim() }));
+  const refs = [...refsFor(p, 'L'), ...(p2 ? refsFor(p2, 'R') : [])];
   const nm = (label, q) => p2 ? `${label} · ${q.t}` : label;
   const series = [{name:nm(u.label, p), pts:A, cls:'s-a'}]; if (B) series.push({name:nm(BY[hCmp].label, p), pts:B, cls:'s-b'});
   if (p2) { series.push({name:nm(u.label, p2), pts:A2, cls:'s-r', axis:'R', unit:p2.unit, dp:p2.dp});
     if (B2) series.push({name:nm(BY[hCmp].label, p2), pts:B2, cls:'s-r2', axis:'R', unit:p2.unit, dp:p2.dp}); }
   lineChart($('#hChart'), series, {t0, t1:NOW, unit:p.unit, dp:p.dp, refs, step: p.k==='boots', unitR: p2?.unit, dpR: p2?.dp});
-  $('#hLegend').innerHTML = series.map(s=>`<span><svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" class="${s.cls}"/></svg> ${esc(s.name)}${p2 ? ` <span class="faint">(${s.axis === 'R' ? 'right' : 'left'} axis)</span>` : ''} · ${s.pts.length} pts</span>`).join('') + refs.map(r=>`<span><svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" class="${r.c}" stroke-width="1.5"/></svg> ${r.t} ${r.v} V</span>`).join('');
+  $('#hLegend').innerHTML = series.map(s=>`<span><svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" class="${s.cls}"/></svg> ${esc(s.name)}${p2 ? ` <span class="faint">(${s.axis === 'R' ? 'right' : 'left'} axis)</span>` : ''} · ${s.pts.length} pts</span>`).join('') + refs.map(r=>`<span><svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" class="${r.c}" stroke-width="1.5"/></svg> ${esc(r.label)}${p2 ? ` <span class="faint">(${r.axis === 'R' ? 'right' : 'left'} axis)</span>` : ''}</span>`).join('');
   $('#hSrc').textContent = SOURCE==='live' ? (hRange <= LIVE_MAX_DAYS && p.wd ? 'every Wind Data reading (live)' : p.hist ? 'hourly History + Status Log' : 'Status Log (kept 7 days)') : 'snapshot: status rows only. Connect live data for full history';
 }
 
@@ -1726,7 +1730,8 @@ function lineChart(el, series, o){
   const hasR = series.some(s => s.axis === 'R'), W = Math.max(320, el.clientWidth || 700), H = 260, m = {l:52, r: hasR ? 52 : 14, t:14, b:26};
   const range = (pts, refs) => { let a = Math.min(...pts.map(p=>p[1]), ...refs.map(r=>r.v)), b = Math.max(...pts.map(p=>p[1]), ...refs.map(r=>r.v));
     if (!isFinite(a)) { a = 0; b = 1; } if (a === b){ a -= 1; b += 1; } const pad = (b-a)*.08; return [a - pad, b + pad]; };
-  const [y0, y1] = range(series.filter(s => s.axis !== 'R').flatMap(s => s.pts), o.refs), [r0, r1] = hasR ? range(series.filter(s => s.axis === 'R').flatMap(s => s.pts), []) : [0, 1];
+  const refsL = o.refs.filter(r => r.axis !== 'R'), refsR = hasR ? o.refs.filter(r => r.axis === 'R') : [];
+  const [y0, y1] = range(series.filter(s => s.axis !== 'R').flatMap(s => s.pts), refsL), [r0, r1] = hasR ? range(series.filter(s => s.axis === 'R').flatMap(s => s.pts), refsR) : [0, 1];
   const X = t => m.l + (t-o.t0)/(o.t1-o.t0)*(W-m.l-m.r), Y = v => H-m.b - (v-y0)/(y1-y0)*(H-m.t-m.b), YR = v => H-m.b - (v-r0)/(r1-r0)*(H-m.t-m.b);
   const yt = niceTicks(y0, y1, 5), rt = hasR ? niceTicks(r0, r1, 5) : [], span = o.t1-o.t0, xt = [];
   for (let i=0;i<=5;i++) xt.push(o.t0 + span*i/5);
@@ -1741,7 +1746,9 @@ function lineChart(el, series, o){
       ${xt.map(t=>`<text x="${X(t)}" y="${H-8}" text-anchor="middle">${xf(t)}</text>`).join('')}
       <text x="${m.l}" y="${m.t-2}" style="font-size:10.5px">${esc(o.unit)}</text>
       ${hasR ? rt.map(v=>`<text x="${W-m.r+6}" y="${YR(v)+4}" text-anchor="start" class="ax-r">${v.toFixed(dpR>2?2:dpR)}</text>`).join('') + `<text x="${W-m.r}" y="${m.t-2}" text-anchor="end" class="ax-r" style="font-size:10.5px">${esc(o.unitR || '')}</text>` : ''}</g>
-    ${o.refs.map(r=>`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(r.v)}" y2="${Y(r.v)}" class="${r.c}" stroke-width="1.2"/>`).join('')}
+    ${[...refsL, ...refsR].map(r=>{ const R = r.axis === 'R', y = (R ? YR : Y)(r.v);
+      // label sits just above the line, at the end next to the axis it is read against
+      return `<line x1="${m.l}" x2="${W-m.r}" y1="${y}" y2="${y}" class="${r.c}" stroke-width="1.2"/><text x="${R ? W-m.r-4 : m.l+4}" y="${y-4}" text-anchor="${R ? 'end' : 'start'}" class="ref-lbl ${r.c}-t">${esc(r.label || r.t)}</text>`; }).join('')}
     ${series.map(s=>`<path d="${path(s)}" class="${s.cls}" ${s.color?`style="stroke:${s.color}"`:''}/>${dots(s)}`).join('')}
     <line id="hx" y1="${m.t}" y2="${H-m.b}" stroke="var(--line-2)" style="display:none"/>
     <rect x="${m.l}" y="${m.t}" width="${W-m.l-m.r}" height="${H-m.t-m.b}" fill="transparent" id="hov"/></svg><div class="tip"></div>`;
