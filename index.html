@@ -169,6 +169,11 @@ tr.grp td{background:var(--surface-2);font-weight:600;font-size:12.5px;padding-t
 th[data-sort]{cursor:pointer;user-select:none}
 th[data-sort]:hover{color:var(--ink)}
 #unitPager{display:flex;align-items:center;gap:8px;padding:8px 2px 0;font-size:13px}
+.sfrow{align-content:start}
+.sfrow input,.sfrow select{width:100%;box-sizing:border-box;height:36px}
+.sflab{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#uEvents .mono{font-family:inherit}
+#uEvents td:empty::after{content:"—";color:var(--ink-3, #999)}
 </style>
 </head>
 <body>
@@ -234,7 +239,7 @@ th[data-sort]:hover{color:var(--ink)}
     <span class="sp"></span><span id="uChips" class="row"></span>
   </div>
   <div class="card"><div class="row"><div><h1 id="uTitle"></h1><div class="muted mono" id="uSub"></div></div><span class="sp"></span>
-    <button class="btn" id="uCopy" title="Copies this unit's settings, status, recent data and history as text, ready to paste into Claude">Copy for Claude</button></div></div>
+    <button class="btn" id="uCopy" title="Copies this unit's settings, status, recent data and history as text, ready to paste into a message or a chat">Copy data</button></div></div>
   <div class="card">
     <h2>Actions</h2>
     <div class="row" id="uActions"></div>
@@ -249,14 +254,13 @@ th[data-sort]:hover{color:var(--ink)}
   </div>
   <div class="card">
     <div class="row" style="margin-bottom:8px">
-      <h2 style="margin:0">History</h2><span class="sp"></span>
-      <div class="seg" id="hParam"></div>
+      <h2 style="margin:0">History</h2><span class="sp"></span><span class="faint" id="hSrc" style="font-size:12.5px"></span>
     </div>
     <div class="row" style="margin-bottom:6px">
       <div class="seg" id="hRange"><button data-r="0.0416667" aria-pressed="false">1 h</button><button data-r="0.25" aria-pressed="false">6 h</button><button data-r="0.5" aria-pressed="false">12 h</button><button data-r="1" aria-pressed="false">24 h</button><button data-r="7" aria-pressed="true">7 d</button><button data-r="30" aria-pressed="false">30 d</button></div>
-      <span class="muted">Compare with</span><select id="hCmp"><option value="">— none —</option></select>
+      <span class="sp"></span>
+      <span class="muted">Left axis</span><select id="hParam"></select>
       <span class="muted">Right axis</span><select id="hParam2"><option value="">— none —</option></select>
-      <span class="sp"></span><span class="faint" id="hSrc" style="font-size:12.5px"></span>
     </div>
     <div class="chart" id="hChart"></div>
     <div class="legend" id="hLegend"></div>
@@ -499,7 +503,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-02 10:30';   // bump on every published change - shown in the header
+const BUILD = '2026-12-02 11:15';   // bump on every published change - shown in the header
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -1081,7 +1085,7 @@ const ACT = {
     };
     const row = f => { const r = repV(f), c = f[4] === 'password' ? '' : cur(f);
       const diff = r !== '' && f[4] !== 'chem' && f[4] !== 'force' && f[4] !== 'psm' && c !== '' && String(r) !== String(c) && !(f[4]==='number' && Math.abs(+r - +c) < 1e-4);
-      return `<label class="field"><span>${esc(f[1])}${r !== '' ? ` <span class="faint">· unit reports <span class="mono">${esc(r)}</span></span>${diff ? ' <span class="chip warn">not applied yet</span>' : ''}` : ''}</span>${input(f)}${f[6] ? `<span class="faint small">${esc(f[6])}</span>` : ''}</label>`; };
+      return `<label class="field sfrow"><span class="sflab">${esc(f[1])}${diff ? ' <span class="chip warn">not applied yet</span>' : ''}</span>${input(f)}<span class="faint small">${[r !== '' ? 'Unit reports ' + esc(r) : '', f[6] ? esc(f[6]) : ''].filter(Boolean).join(' · ') || '&nbsp;'}</span></label>`; };
     const sync = S.Sync ? `<div class="faint small">Sheet sync: ${esc(S.Sync)}</div>` : '';
     const res = await modal(`<h2>Settings · ${esc(u.label)}</h2>
       <div class="muted">Saved to the unit's row in Fleet Settings (the sheet stays the master copy), then sent to the unit. It applies them at its next check-in and reports them back.</div>${sync}
@@ -1343,10 +1347,10 @@ const PARAMS = [
 function renderUnitPicker(){
   const sorted = [...UNITS].sort((a,b)=>(a.dormant-b.dormant)||a.label.localeCompare(b.label));
   const opts = sorted.map(u => `<option value="${u.id}">${esc(u.label)} · ${u.id}</option>`).join('');
-  $('#uPick').innerHTML = opts; $('#hCmp').innerHTML = '<option value="">— none —</option>' + opts;
+  $('#uPick').innerHTML = opts;
   if (!CUR || !BY[CUR]) CUR = ([...sorted].sort((a,b)=>b.sev-a.sev)[0] || sorted[0])?.id;
-  $('#uPick').value = CUR; $('#hCmp').value = hCmp;
-  if (!$('#hParam').children.length) $('#hParam').innerHTML = PARAMS.map(p=>`<button data-p="${p.k}" aria-pressed="${p.k===hParam}">${p.t}</button>`).join('');
+  $('#uPick').value = CUR;
+  if (!$('#hParam').options.length) { $('#hParam').innerHTML = PARAMS.map(p => `<option value="${p.k}">${esc(p.t)}${p.unit ? ' (' + esc(p.unit) + ')' : ''}</option>`).join(''); $('#hParam').value = hParam; }
   if ($('#hParam2').options.length < 2) { $('#hParam2').innerHTML = '<option value="">— none —</option>' + PARAMS.filter(p => p.k !== 'boots').map(p => `<option value="${p.k}">${esc(p.t)}${p.unit ? ' (' + esc(p.unit) + ')' : ''}</option>`).join(''); $('#hParam2').value = hParam2; }
 }
 /* --- bring-up history (Bring-up Log tab, GS71+) --- */
@@ -1451,11 +1455,21 @@ function renderUnit(){
   const A = [['settings','Settings…'],['rename','Rename'],['status','Request status'],['update',`Update to ${cfg.latestFw}`, !u.behind],['creds','Push WiFi creds'],['bandscan','Band scan'],['iccid','Request SIM ICCID', false, false, cmpVer(u.fw, cfg.iccidMinFw) < 0 ? `Needs firmware ${cfg.iccidMinFw}+` : ''],['diroffset','Dir offset'],['backhaul','Backhaul'],['daymode', u.s.Force && u.s.Force !== '0' ? `Day/night: forced ${u.s.Force === '1' ? 'day' : 'night'}` : 'Day/night mode'],['restart','Restart','',1],['storage','Storage','',1],['revert','Revert firmware','',1]];
   if (u.storage) A.splice(A.findIndex(x => x[0]==='storage'),1,['unstore','Unpark']);
   const _ab = ([a,l,dis,d,tip]) => `<button class="btn ${d?'danger':''} ${a==='update'&&u.path==='remote'?'pri':''}" data-ua="${a}" ${dis?'disabled title="Already on latest"':''} ${tip?`title="${esc(tip)}"`:''}>${esc(l)}${tip?' <span class="faint" style="font-size:11.5px">· '+esc(cfg.iccidMinFw)+'+</span>':''}</button>`;
-  const _AG = [['Check', ['status','bandscan','iccid']], ['Configure', ['settings','rename','creds','backhaul','diroffset','daymode']],
-               ['Firmware', ['update','revert']], ['Power', ['restart','storage','unstore']]];
-  $('#uActions').style.display = 'block';
-  $('#uActions').innerHTML = _AG.map(([name, keys]) => { const bs = keys.map(k => A.find(x => x[0] === k)).filter(Boolean);
-    return bs.length ? `<div class="agroup"><span class="alabel">${name}</span>${bs.map(_ab).join('')}</div>` : ''; }).join('');
+  // Batch 2b: only what is used day to day stays on the page. Rename, checks, firmware and restart
+  // live in "More actions". Direction offset and day/night mode (both in Settings) and WiFi details /
+  // backhaul (both in the WiFi card) no longer have a second button here.
+  const _find = k => A.find(x => x[0] === k);
+  const _vis = ['settings', ...(u.behind ? ['update'] : []), u.storage ? 'unstore' : 'storage'].map(_find).filter(Boolean);
+  const _more = [['Check', ['status','bandscan','iccid']], ['Name', ['rename']], ['Firmware', ['update','revert']], ['Power', ['restart']]];
+  $('#uActions').style.display = '';
+  $('#uActions').innerHTML = _vis.map(_ab).join('') + '<button class="btn" id="uMore">More actions…</button>';
+  $('#uMore').onclick = () => modal(`<h2>More actions · ${esc(u.label)}</h2>` +
+    _more.map(([name, keys]) => { const bs = keys.map(_find).filter(Boolean);
+      return bs.length ? `<div class="agroup"><span class="alabel">${name}</span>${bs.map(([k,l,dis,d,tip]) =>
+        `<button class="btn ${d ? 'danger' : ''}" data-more="${k}" ${dis ? 'disabled' : ''} ${tip ? `title="${esc(tip)}"` : ''}>${esc(l)}</button>`).join('')}</div>` : ''; }).join('') +
+    `<div class="acts"><button class="btn" data-close>Close</button></div>`,
+    { onOpen: m => m.querySelectorAll('[data-more]').forEach(bt => bt.onclick = () => { const k = bt.dataset.more;
+        m.querySelector('[data-close]').click(); setTimeout(() => ACT[k]?.([CUR]), 30); }) });
   renderPending(u.id);
   renderEvents();
   renderHistory();
@@ -1523,10 +1537,10 @@ $('#uCopy').onclick = async () => {
   try {
     const text = await unitReport(u);
     if (await copyText(text)) toast(`Copied ${Math.round(text.length/1024)} KB about ${u.label}. Paste it into Claude with your question.`, 6000);
-    else await modal(`<h2>Copy for Claude</h2><div class="muted">Your browser blocked the clipboard. Select all and copy:</div><textarea class="mono" style="width:100%;height:50vh;font-size:11.5px;margin-top:8px">${esc(text)}</textarea><div class="acts"><button class="btn" id="cpDl">Download</button><button class="btn pri" data-close>Close</button></div>`,
+    else await modal(`<h2>Copy data</h2><div class="muted">Your browser blocked the clipboard. Select all and copy:</div><textarea class="mono" style="width:100%;height:50vh;font-size:11.5px;margin-top:8px">${esc(text)}</textarea><div class="acts"><button class="btn" id="cpDl">Download</button><button class="btn pri" data-close>Close</button></div>`,
       {onOpen: m => { m.querySelector('#cpDl').onclick = () => download(`${u.label.replace(/\W+/g,'_')}_${u.id}.txt`, text); }});
   } catch(e){ toast('Copy failed: ' + e.message, 6000); }
-  b.disabled = false; b.textContent = 'Copy for Claude';
+  b.disabled = false; b.textContent = 'Copy data';
 };
 
 /* --- Recent data: status updates / wind data tabs --- */
@@ -2270,10 +2284,9 @@ $('#clrLog').onclick = () => { CMDLOG = []; store.set(LOG_KEY, CMDLOG); renderCm
 $('#uPick').onchange = e => { setCur(e.target.value); renderUnit(); };
 const stepUnit = d => { const o = [...$('#uPick').options].map(x=>x.value), i = o.indexOf(CUR); setCur(o[(i+d+o.length)%o.length]); $('#uPick').value = CUR; renderUnit(); };
 $('#uPrev').onclick = () => stepUnit(-1); $('#uNext').onclick = () => stepUnit(1);
-$('#hParam').onclick = e => { const b = e.target.closest('button'); if (!b) return; hParam = b.dataset.p; $$('#hParam button').forEach(x=>x.setAttribute('aria-pressed', x===b)); saveHistPref(); renderHistory(); };
+$('#hParam').onchange = e => { hParam = e.target.value; saveHistPref(); renderHistory(); };
 $('#hParam2').onchange = e => { hParam2 = e.target.value; saveHistPref(); renderHistory(); };
 $$('#hRange button').forEach(b => b.onclick = () => { hRange = +b.dataset.r; $$('#hRange button').forEach(x=>x.setAttribute('aria-pressed', x===b)); renderHistory(); });
-$('#hCmp').onchange = e => { hCmp = e.target.value; renderHistory(); };
 window.addEventListener('resize', () => { clearTimeout(window.__rz); window.__rz = setTimeout(renderHistory, 200); });
 document.addEventListener('change', e => {
   const id = e.target.dataset?.cmp; if (!id) return;
