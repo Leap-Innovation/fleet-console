@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fleet console · Weatherstation Pro</title>
+<link rel="icon" id="favicon" type="image/svg+xml" href="">
 <style>
 :root{
   --bg:#f6f7f9; --surface:#fff; --surface-2:#f1f3f5; --ink:#15181c; --ink-2:#5b636e; --ink-3:#8a929c;
@@ -162,7 +163,7 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
 </head>
 <body>
 <header class="top">
-  <h1>Fleet console</h1><span class="muted hide-sm">Weatherstation Pro</span>
+  <h1>Fleet console</h1><span class="muted hide-sm">Weatherstation Pro</span><span class="faint mono hide-sm" id="buildTag" style="font-size:11px" title="Console version. If this looks old, press Cmd+Shift+R to reload."></span>
   <span class="sp"></span>
   <span class="pill" id="srcPill"><span class="dot" id="srcDot"></span><span id="srcText">Loading…</span></span>
   <button class="btn sm" id="refreshBtn" title="Reload data">Refresh</button>
@@ -312,6 +313,7 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
           <div class="row"><button class="btn pri" id="tStart" disabled>Start all 21 tests</button>
             <label class="inline"><input type="checkbox" id="tAuto" checked> Go straight to the next test</label><span class="sp"></span>
             <button class="btn sm" id="tAnyway" hidden>Continue anyway</button></div>
+          <label class="field"><span>Unit name (the test asks for it at "Register in sheet"; becomes the sheet Label and the unit's WiFi network PW-&lt;name&gt;)</span><input type="text" id="tName" maxlength="24" placeholder="e.g. Moke"></label>
           <div class="faint small">Run on battery with a data-only USB cable. The unit asks questions as it goes (they pop up above). Two tests reboot it, and the console reconnects by itself.</div>
           <ul class="checks" id="tChecks"></ul>
           <dl class="kv" id="tRec"></dl>
@@ -547,6 +549,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
+const BUILD = '2026-12-01 21:20';   // bump on every published change - shown in the header
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -681,6 +684,14 @@ function nameState(u){
   if (u.unitName == null) return { s:'unknown', t: want ? `will be set to '${want}'` : 'no name set' };
   if (u.unitName === want) return { s:'ok', t: want ? `'${want}' on the unit` : 'no name' };
   return { s:'sync', t: `unit has '${u.unitName || '(none)'}', updating to '${want || '(none)'}'` };
+}
+// The unit's own WiFi window (on-site page): V7.3.0+ uses PW-<name> / <name slug>-<hex>, older PW-<station> / pws-<hex>.
+function unitAp(u){
+  const hex = u.id.replace(/^st-/, ''), named = cmpVer(u.fw, cfg.nameMinFw) >= 0;
+  const nm = named ? (u.unitName != null ? u.unitName : nameFromLabel(u.label, u.id)) : '';
+  if (!nm) return { ssid: 'PW-' + u.id, pass: 'pws-' + hex, named };
+  const slug = nm.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return { ssid: 'PW-' + nm.slice(0, 29), pass: slug ? `${slug}-${hex}` : 'pws-' + hex, named, pending: u.unitName == null || u.unitName !== nm };
 }
 function seenNetworks(u){
   const src = [u.wtest?.txt, u.upd].filter(Boolean).join(' ');
@@ -1002,6 +1013,18 @@ async function watchWifi(id, t0, why, ssid){
     } }).then(() => { stop = true; clearInterval(timer); });
 }
 
+/* --- tab icon: wind streamlines, with a status dot when the fleet needs attention --- */
+function setFavicon(level){   // level: '' | 'warn' | 'bad'
+  const dot = level === 'bad' ? '#d93025' : level === 'warn' ? '#e8a33d' : '';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+    <rect width="64" height="64" rx="15" fill="#123a5e"/>
+    <g fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round">
+      <path d="M11 25h25a7.5 7.5 0 1 0-7.5-7.5"/><path d="M11 37h33a7.5 7.5 0 1 1-7.5 7.5"/><path d="M11 49h14"/></g>
+    ${dot ? `<circle cx="51" cy="13" r="10" fill="${dot}" stroke="#123a5e" stroke-width="3"/>` : ''}</svg>`;
+  const el = document.getElementById('favicon');
+  if (el) el.href = 'data:image/svg+xml,' + encodeURIComponent(svg);
+}
+
 /* ===================== render: console ===================== */
 let unitFilter = 'all', SEL = new Set();
 function renderAll(){ renderConsole(); renderUnitPicker(); renderUnit(); renderCompare(); renderMatrix(); renderWizard(); }
@@ -1026,6 +1049,7 @@ function renderConsole(){
   $('#fwbar').innerHTML = keys.map(k => `<span class="${clsFor(k)}" style="width:${vers[k].length/active.length*100}%;border-right:1px solid var(--surface)" title="${esc(k)}: ${vers[k].map(u=>u.label).join(', ')}"></span>`).join('');
   $('#fwlegend').innerHTML = keys.map(k => `<span title="${esc(vers[k].map(u=>u.label).join(', '))}"><i style="background:var(--${clsFor(k)})"></i><span class="mono">${esc(k)}</span> · ${vers[k].length}</span>`).join('') +
     `<span class="faint">green latest · amber can update over WiFi · red needs USB</span>`;
+  setFavicon(active.some(u => u.offline || u.sev >= 3) ? 'bad' : active.some(u => u.sev >= 2) ? 'warn' : '');
   const b = $('#batchUpdBtn'); b.textContent = `Update ${ready.length} eligible`; b.disabled = !ready.length;
   b.onclick = () => ACT.update(ready.map(u=>u.id));
   // queue
@@ -1073,7 +1097,8 @@ function renderUnitTable(){
 function updateBulk(){ const n = SEL.size; $('#bulkBar').classList.toggle('on', n>0); $('#bulkN').textContent = `${n} selected`; }
 
 /* ===================== render: unit ===================== */
-let CUR = null, hParam = 'batt', hRange = 7, hCmp = '';
+let CUR = store.get('fleetConsole.unit', null), hParam = 'batt', hRange = 7, hCmp = '';
+const setCur = id => { CUR = id; store.set('fleetConsole.unit', id); };
 const PARAMS = [
   {k:'batt', t:'Battery V', unit:'V', hist:'Battery (V)', st:'Batt V', dp:3},
   {k:'chg', t:'Charge current', unit:'mA', st:'Peak chg mA', dp:0},
@@ -1100,8 +1125,7 @@ function renderUnit(){
   const u = BY[CUR]; if (!u) return;
   const [c,t] = statusOf(u);
   $('#uTitle').textContent = u.label;
-  const NS = nameState(u);
-  $('#uSub').innerHTML = `${esc(u.id)} · ${esc(u.deploy || 'no deployment set')} · ${esc(u.sensor || 'sensor ?')} · <span class="${NS.s==='ok'?'':'faint'}" title="Name shown on the unit's WiFi network and page">${NS.s==='ok' ? '✓ ' : ''}name: ${esc(NS.t)}</span>`;
+  $('#uSub').textContent = `${u.id} · ${u.deploy || 'no deployment set'} · ${u.sensor || 'sensor ?'}`;
   $('#uChips').innerHTML = `<span class="chip ${c}">${esc(t)}</span>${pathChip(u.path)}<span class="chip mono">${esc(u.fw)}</span>`;
   const bar = (v, lo, hi) => { if (v==null) return ''; const n = Math.max(0, Math.min(4, Math.round((v-lo)/(hi-lo)*4))); const cl = n>=3?'good':n===2?'warn':'bad'; return `<span class="bars ${cl}">${[5,8,11,14].map((h,i)=>`<i class="${i<n?'on':''}" style="height:${h}px"></i>`).join('')}</span>`; };
   const viaWifi = u.otaProven ? 'WiFi proven for updates' : '';
@@ -1124,6 +1148,7 @@ function renderUnit(){
     ['Network on the unit', W.ssid || u.ssid ? `<span class="mono">${esc(W.ssid || u.ssid)}</span>${T?.ssid ? '' : ' <span class="faint">(from the sheet)</span>'}` : '<span class="faint">none</span>'],
     ['Last check', T ? `${T.ok===1?'<span class="chip good">OK</span>':T.ok===2?'<span class="chip">Pending</span>':'<span class="chip bad">Failed</span>'} ${esc(T.txt)}${T.rssi ? ` · ${T.rssi} dBm` : ''} <span class="faint">· ${ago(T.t)}</span>` : `<span class="faint">${cmpVer(u.fw, cfg.wifiTestMinFw) >= 0 ? 'never run. Press Test WiFi now' : 'needs firmware ' + esc(cfg.wifiTestMinFw) + '+'}</span>`],
     ['Last data over WiFi', u.wifiDataT ? `${ago(u.wifiDataT)} <span class="faint">· ${fmtTime(u.wifiDataT)}</span>` : '<span class="faint">none in the last few days</span>'],
+    ['Unit\'s own WiFi', (() => { const a = unitAp(u); return `<span class="mono">${esc(a.ssid)}</span> · password <span class="mono">${esc(a.pass)}</span>${a.pending && a.named ? ' <span class="faint">(name reaches the unit on its next check-in)</span>' : ''}${!a.named ? ` <span class="faint">(${esc(cfg.nameMinFw)}+ uses the unit's name)</span>` : ''}`; })()],
     ['Backhaul setting', u.bh ? esc({cell:'cellular', auto:'auto (WiFi, falling back to cellular)', wifi:'WiFi only'}[u.bh] || u.bh) : '<span class="faint">not reported yet</span>'],
     u.wfail ? ['WiFi misses in a row', `<span class="chip warn">${u.wfail}</span>`] : null
   ]);
@@ -1614,6 +1639,11 @@ function parseLine(line){
 }
 function partialPrompt(p){
   let m; p = p.replace(/\r/g,'');
+  if (/>> Unit name[^\n]*:\s*$/.test(p)) {          // bring-up 1.25.0+: answer from the name box
+    const nm = ($('#tName')?.value || '').trim();
+    if (nm) { if (!$('#rLabel').value) $('#rLabel').value = nm; return sendLine(nm, nm + ' (unit name)').catch(()=>{}); }
+    return showPrompt({kind:'input', q:'Unit name (Enter keeps the current one)'});
+  }
   if ((m = p.match(/>> (.+?) \(y\/n\):\s*$/))) return showPrompt({kind:'yn', q:m[1]});
   if (/^\s*>\s*$/.test(p) && PROMPT.kind === 'next') return;
   if (/(:|>|\?)\s*$/.test(p.trim()) && p.trim().length < 140 && !PROMPT.kind) showPrompt({kind:'input', q:p.trim()});
@@ -1775,7 +1805,7 @@ function setRefresh(){ clearInterval(refreshTimer); if (cfg.refreshMin > 0 && cf
 
 /* ===================== events ===================== */
 function showTab(name){ $$('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name)); $$('section[data-view]').forEach(s => s.classList.toggle('on', s.dataset.view === name)); if (name==='unit') renderHistory(); if (name==='compare') drawCompare(); history.replaceState(null, '', '#'+name); }
-function openUnit(id){ CUR = id; $('#uPick').value = id; renderUnit(); showTab('unit'); window.scrollTo(0,0); }
+function openUnit(id){ setCur(id); $('#uPick').value = id; renderUnit(); showTab('unit'); window.scrollTo(0,0); }
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-open],[data-qa],[data-ua],[data-bulk],[data-mxc],[data-qc],[data-iccids]'); if (!t) return;
   if (t.dataset.iccids) return ACT.iccid(t.dataset.iccids.split(','));
@@ -1795,8 +1825,8 @@ $('#refreshBtn').onclick = () => loadData();
 $('#unitSearch').oninput = renderUnitTable;
 $$('#unitFilter button').forEach(b => b.onclick = () => { unitFilter = b.dataset.f; $$('#unitFilter button').forEach(x => x.setAttribute('aria-pressed', x===b)); renderUnitTable(); });
 $('#clrLog').onclick = () => { CMDLOG = []; store.set(LOG_KEY, CMDLOG); renderCmdLog(); };
-$('#uPick').onchange = e => { CUR = e.target.value; renderUnit(); };
-const stepUnit = d => { const o = [...$('#uPick').options].map(x=>x.value), i = o.indexOf(CUR); CUR = o[(i+d+o.length)%o.length]; $('#uPick').value = CUR; renderUnit(); };
+$('#uPick').onchange = e => { setCur(e.target.value); renderUnit(); };
+const stepUnit = d => { const o = [...$('#uPick').options].map(x=>x.value), i = o.indexOf(CUR); setCur(o[(i+d+o.length)%o.length]); $('#uPick').value = CUR; renderUnit(); };
 $('#uPrev').onclick = () => stepUnit(-1); $('#uNext').onclick = () => stepUnit(1);
 $('#hParam').onclick = e => { const b = e.target.closest('button'); if (!b) return; hParam = b.dataset.p; $$('#hParam button').forEach(x=>x.setAttribute('aria-pressed', x===b)); renderHistory(); };
 $$('#hRange button').forEach(b => b.onclick = () => { hRange = +b.dataset.r; $$('#hRange button').forEach(x=>x.setAttribute('aria-pressed', x===b)); renderHistory(); });
@@ -1888,6 +1918,7 @@ $('#cForget').onclick = () => { cfg.token = ''; cfg.aioKey = ''; saveCfg(); fill
     saveCfg(); history.replaceState(null, '', location.pathname + '#console'); setTimeout(() => toast('This browser is now connected to live data'), 600);
   }
   if (!haveSerial()) $('#serialBanner').innerHTML = `<div class="banner">Commissioning needs desktop Chrome or Edge (USB serial). The fleet tabs work everywhere, including your phone.</div>`;
+  $('#buildTag').textContent = 'build ' + BUILD;
   fillSetup(); setSerialUI(); fillFwSelects(); renderWizard(); addEyes();
   const tab = location.hash.slice(1); if (['console','unit','compare','matrix','bringup','setup'].includes(tab)) showTab(tab);
   loadData().then(checkLatest); loadFirmwareList(); setRefresh();
