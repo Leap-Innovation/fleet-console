@@ -504,7 +504,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-02 10:20';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-02 10:37';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -902,6 +902,7 @@ async function sendMany(ids, c, label, from){
   return ok;
 }
 
+const DEPLOYS = ['On bench', 'Local deployment', 'Remote deployment', 'Prototype / Dev'];
 const KEEP_OPEN = Symbol('keep');   // a __collect() that returns this keeps the dialog open (validation error shown)
 function modal(html, {onOpen}={}){
   return new Promise(res => {
@@ -1130,6 +1131,8 @@ const ACT = {
     const res = await modal(`<h2>Settings · ${esc(u.label)}</h2>
       <div class="muted">Saved to the unit's row in Fleet Settings (the sheet stays the master copy), then sent to the unit. It applies them at its next check-in and reports them back.</div>${sync}
       <div class="stack" style="margin-top:10px;max-height:62vh;overflow:auto;padding-right:4px">
+        <h3 style="margin:6px 0 0">Unit record</h3>
+        <div class="grid g2" style="gap:8px 14px"><label class="field sfrow"><span class="sflab">Deployment</span><select id="sf_deploy">${DEPLOYS.concat(u.deploy && !DEPLOYS.includes(u.deploy) ? [u.deploy] : []).map(d => `<option ${d === u.deploy ? 'selected' : ''}>${esc(d)}</option>`).join('')}${u.deploy ? '' : '<option value="" selected>(not set)</option>'}</select><span class="faint small">Where the unit is. Kept in the sheet only; nothing is sent to the unit.</span></label></div>
         <h3 style="margin:6px 0 0">Location, power and schedule</h3>
         <div class="grid g2" style="gap:8px 14px">${fields.map(row).join('')}</div>
         <details id="sfEp" style="margin-top:6px"><summary style="cursor:pointer"><b>Data destination: APN, broker and Adafruit IO key</b> <span class="faint">${esc(F['Broker host'] || S['rep Host'] || '')}</span></summary>
@@ -1152,12 +1155,17 @@ const ACT = {
           const pipe = Object.entries(set).find(([k,v]) => /\|/.test(String(v)));
           if (pipe) { m.querySelector('#sfErr').innerHTML = `<span style="color:var(--bad)">${esc(pipe[0])} can't contain |.</span>`; return KEEP_OPEN; }
           for (const f of all) { const el = m.querySelector('#sf_' + f[0]); if (el && el.type === 'number' && el.value !== '' && !el.checkValidity()) { m.querySelector('#sfErr').innerHTML = `<span style="color:var(--bad)">${esc(f[1])}: ${esc(el.validationMessage)}</span>`; return KEEP_OPEN; } }
-          return { set, pushEp: m.querySelector('#sfPushEp').checked };
+          const dep = m.querySelector('#sf_deploy').value;
+          return { set, pushEp: m.querySelector('#sfPushEp').checked, deploy: dep && dep !== u.deploy ? dep : '' };
         };
       }});
     if (!res) return;
     const keys = Object.keys(res.set);
-    if (!keys.length) return toast('Nothing changed.');
+    if (res.deploy) {
+      try { await getJSON({cmd:'dash_label', station:u.id, deploy:res.deploy}); u.deploy = res.deploy; if (!keys.length) { toast(`Deployment set to ${res.deploy}.`); loadData(true); } }
+      catch(e){ toast('Deployment not saved: ' + e.message, 7000); }
+    }
+    if (!keys.length) { if (!res.deploy) toast('Nothing changed.'); return; }
     const epKeys = keys.filter(k => ep.some(f => f[0] === k)), stKeys = keys.filter(k => ['lat','lon','chem','force','psm','day','night'].includes(k));
     if (epKeys.length && res.pushEp && !await confirmAction({ title:`Send a new data destination to ${u.label}?`, danger:true, ok:'Send it',
       body:`<div>Changing: <b>${esc(epKeys.map(k => k === 'pass' ? 'key / password' : k).join(', '))}</b></div><div class="muted" style="margin-top:8px">If it's wrong the unit can't send data until it falls back to its last working destination, after 5 failed sends (5–25 min by day, longer at night).</div>` })) return;
