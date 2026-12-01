@@ -504,7 +504,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-02 09:16';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-02 09:28';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -593,7 +593,7 @@ function buildUnits(){
       rsrp: num(full.RSRP ?? s.RSRP) ?? num(s.RSRP), rsrq: num(full.RSRQ), cinr: num(full.CINR), band: full.Band,
       reboots: num(any.Reboots ?? s.Reboots) ?? num(s.Reboots), txf: num(s['Tx-fails']), txfTotal: num(full['Tx fail total']),
       lastSeen, sensor: s.Sensor || full.Sensor || '', iccid: s.ICCID || '', imei: full.IMEI || '',
-      ssid: s['WiFi SSID'] || '', upd: s['Update Result'] || '', diroff: s['Dir Offset (°)'] || '',
+      ssid: s['WiFi SSID'] || '', wifiRec: (DATA.wifiRec || {})[s.Station] || null, upd: s['Update Result'] || '', diroff: s['Dir Offset (°)'] || '',
       charging: full.Charging || '', fault: full.Fault || '', reset: full.Reset || any.Reset || '', crumb: crumbRow.Crumb || '',
       uptime: num(full['Uptime s']), pchg: num(full['Peak chg mA']), pload: num(full['Peak load mA']), sun: num(full['Sun °']),
       eco: num(full['ECO on V']), surv: num(full['Surv on V']), svn: full['Modem SVN'] || '',
@@ -861,15 +861,18 @@ function renderPending(id){
 }
 const RISKY = { restart:'Reboots the unit. It will be offline for about a minute.', 'store=1':'Parks the unit in STORAGE: radio-dark until sun or a magnet wakes it. You cannot reach it remotely until then.', 'otarevert=1':'Rolls the unit back to its previous firmware and reboots it.' };
 // NB: the command travels as &command= - Apps Script reserves the parameter names 'c' and 'sid'.
-async function sendCommand(station, c){
-  const entry = { t: Date.now(), station, c: c.replace(/((?:wificreds|wifiget)=[^|]*\|)[^|]*/, '$1••••'), ok:false, msg:'' };
+async function sendCommand(station, c, from){
+  // from = a unit whose saved WiFi details the script fills in where the command says COPY.
+  const shown = from ? c.replace('=COPY', '=' + ((BY[from]?.wifiRec?.ssid) || 'copied') + '|••••') : c.replace(/((?:wificreds|wifiget)=[^|]*\|)[^|]*/, '$1••••');
+  const entry = { t: Date.now(), station, c: shown, ok:false, msg:'' };
   try {
     if (cfg.route === 'script'){
       if (!cfg.endpoint || !cfg.token) throw new Error('Connect live data in Admin to send commands');
-      const j = await getJSON({cmd:'dash_send', station, command: c}); entry.ok = true;
+      const j = await getJSON(from ? {cmd:'dash_send', station, command: c, from} : {cmd:'dash_send', station, command: c}); entry.ok = true;
       entry.msg = j.state === 'queued' ? 'queued #' + j.id : 'sent via ' + j.feed;
       refreshQueue();
     } else {
+      if (from) throw new Error('Copying a network needs the live script connection');
       if (!cfg.aioKey) throw new Error('Add an AIO key in Setup for direct mode');
       const value = station === 'ALL' ? c : `@${station} ${c}`;
       const r = await fetch(`https://io.adafruit.com/api/v2/${encodeURIComponent(cfg.aioUser)}/feeds/${encodeURIComponent(cfg.cmdFeed)}/data`, {
@@ -880,11 +883,11 @@ async function sendCommand(station, c){
   CMDLOG.unshift(entry); CMDLOG = CMDLOG.slice(0, 100); store.set(LOG_KEY, CMDLOG); renderCmdLog();
   return entry;
 }
-async function sendMany(ids, c, label){
+async function sendMany(ids, c, label, from){
   let ok = 0;
   for (let i=0;i<ids.length;i++){
     toast(`${label}: ${i+1}/${ids.length} · ${BY[ids[i]]?.label || ids[i]}`, 8000);
-    const r = await sendCommand(ids[i], typeof c === 'function' ? c(ids[i]) : c);
+    const r = await sendCommand(ids[i], typeof c === 'function' ? c(ids[i]) : c, from);
     if (r.ok) ok++; else { toast(`Stopped: ${r.msg}`, 6000); return ok; }
     if (i < ids.length-1) await sleep(1300);
   }
@@ -958,10 +961,15 @@ const ACT = {
   },
   async creds(ids){
     const pre = ids.length === 1 ? (BY[ids[0]].ssid || '') : '';
+    // Units with a network saved in the sheet, to copy from: proven ones first.
+    const wifiWord = x => ({proven:'working', fail:'failing', pending:'check pending', untested:'not proven yet'}[x.wifi?.s] || 'not proven yet');
+    const srcs = (SOURCE === 'live' && cfg.route === 'script') ? UNITS.filter(x => x.wifiRec && x.wifiRec.ssid && !(ids.length === 1 && x.id === ids[0]))
+      .sort((a,b) => (b.wifi?.s === 'proven') - (a.wifi?.s === 'proven') || a.label.localeCompare(b.label)) : [];
     const res = await modal(`<h2>Push WiFi credentials</h2>
       <div class="muted">To ${ids.length===1 ? esc(BY[ids[0]].label) : ids.length+' units'}. The password travels in plain text on the command feed, so use a guest or IoT network.</div>
-      <div class="faint small" style="margin-top:6px">Check the network name exactly (it's case-sensitive and must be a 2.4 GHz network). All units share one command feed that keeps only the latest command, so send one thing at a time and wait for the result before the next.</div>
+      <div class="faint small" style="margin-top:6px">Check the network name exactly (it's case-sensitive and must be a 2.4 GHz network). What you send is saved in the sheet against each unit, so it can be copied to other units later.</div>
       <div class="stack" style="margin-top:12px">
+        ${srcs.length ? `<label class="field"><span>Network</span><select id="mFrom"><option value="">Type the details in</option>${srcs.map(x => `<option value="${x.id}">Copy from ${esc(x.label)} · ${esc(x.wifiRec.ssid)} · ${esc(wifiWord(x))}${x.wifiRec.pw ? '' : ' · no password saved'}</option>`).join('')}</select></label><div id="mFromNote" class="faint small" hidden></div>` : ''}
         ${(() => { const seen = ids.length === 1 ? seenNetworks(BY[ids[0]]) : []; return seen.length ? `<div class="field"><span>Networks the unit could see last time (tap to use the exact name)</span><div class="row">${seen.map(n => `<button type="button" class="btn sm mono" data-ssid="${esc(n)}">${esc(n)}</button>`).join('')}</div></div>` : ''; })()}
         <label class="field"><span>Network (SSID), exactly as it appears in a WiFi scan</span><input type="text" id="mSsid" value="${esc(pre)}" maxlength="32" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></label>
         <label class="field"><span>Password</span><input type="password" id="mPw" maxlength="63"></label>
@@ -985,11 +993,22 @@ const ACT = {
           b.disabled = !val.trim() || bad;
         };
         s.oninput = p.oninput = v; v();
-        m.__collect = () => ({ssid:s.value.trim(), pw:p.value, upd:m.querySelector('#mThenUpd').checked});
+        const f = m.querySelector('#mFrom'), fn = m.querySelector('#mFromNote');
+        if (f) f.onchange = () => {
+          const x = BY[f.value];
+          s.disabled = p.disabled = !!x; p.value = '';
+          p.placeholder = x ? (x.wifiRec.pw ? 'copied from the sheet' : 'none saved (open network)') : '';
+          if (x) s.value = x.wifiRec.ssid; else s.value = pre;
+          fn.hidden = !x;
+          if (x) fn.innerHTML = x.wifi?.s === 'fail' ? `<span style="color:var(--warn)">${esc(x.label)}'s WiFi is failing (${esc(x.wifi.why)}), so these details may be wrong.</span>`
+            : x.wifi?.s === 'proven' ? `These details are working on ${esc(x.label)}.` : `These details are saved for ${esc(x.label)} but not proven to work yet.`;
+          v(); if (x) { e.innerHTML = ''; b.disabled = false; }
+        };
+        m.__collect = () => ({ssid:s.value.trim(), pw:p.value, upd:m.querySelector('#mThenUpd').checked, from: f ? f.value : ''});
       }});
     if (!res) return;
     const t0 = Date.now();
-    const n = await sendMany(ids, `wificreds=${res.ssid}|${res.pw}`, 'WiFi creds');
+    const n = await sendMany(ids, res.from ? 'wificreds=COPY' : `wificreds=${res.ssid}|${res.pw}`, 'WiFi creds', res.from);
     if (res.upd && n === ids.length){
       // The shared command feed keeps only its latest value, so give each unit time to collect the creds,
       // then send ONE self-contained update command (wifiget = network + password + file, like the hotspot method).
@@ -997,7 +1016,7 @@ const ACT = {
       // Firmware: wifiget runs on the next check-in by day, and at night on V7.4.0+ with a healthy battery.
       // Otherwise it's refused, so those units get wifiupdate, which the firmware queues in NVS for later.
       const night = ids.filter(id => BY[id] && !updateEta(BY[id]).now), day = ids.filter(id => !night.includes(id));
-      if (day.length) await sendMany(day, `wifiget=${res.ssid}|${res.pw}|${otaUrl(cfg.latestFw)}`, 'Firmware update over WiFi');
+      if (day.length) await sendMany(day, res.from ? `wifiget=COPY|${otaUrl(cfg.latestFw)}` : `wifiget=${res.ssid}|${res.pw}|${otaUrl(cfg.latestFw)}`, 'Firmware update over WiFi', res.from);
       if (night.length){ if (day.length) await sleep(1500); await sendMany(night, 'wifiupdate=' + otaUrl(cfg.latestFw), 'Firmware update (queued for daylight)'); toast(night.length === 1 ? `${BY[night[0]].label} can't update yet: installs ${updateEta(BY[night[0]]).txt}.` : `${night.length} units can't update yet (night or low battery): the update is queued and runs later.`, 7000); }
     }
     if (n && ids.length === 1) watchWifi(ids[0], t0, 'creds', res.ssid);
@@ -1443,6 +1462,7 @@ function renderUnit(){
   $('#uWifi').innerHTML = kv([
     ['Status', `${esc(W.why)}${W.t ? ` <span class="faint">· ${ago(W.t)}</span>` : ''}`],
     ['Network on the unit', W.ssid || u.ssid ? `<span class="mono">${esc(W.ssid || u.ssid)}</span>${T?.ssid ? '' : ' <span class="faint">(from the sheet)</span>'}` : '<span class="faint">none</span>'],
+    ['Saved in the sheet', u.wifiRec ? `<span class="mono">${esc(u.wifiRec.ssid)}</span> <span class="faint">· ${u.wifiRec.pw ? 'password saved' : 'no password saved'} · can be copied to other units from Push creds</span>` : '<span class="faint">nothing saved yet. Details pushed from here are saved from now on.</span>'],
     ['Last check', T ? `${T.ok===1?'<span class="chip good">OK</span>':T.ok===2?'<span class="chip">Pending</span>':'<span class="chip bad">Failed</span>'} ${esc(T.txt)}${T.rssi ? ` · ${T.rssi} dBm` : ''} <span class="faint">· ${ago(T.t)}</span>` : `<span class="faint">${cmpVer(u.fw, cfg.wifiTestMinFw) >= 0 ? 'never run. Press Test WiFi now' : 'needs firmware ' + esc(cfg.wifiTestMinFw) + '+'}</span>`],
     ['Last data over WiFi', u.wifiDataT ? `${ago(u.wifiDataT)} <span class="faint">· ${fmtTime(u.wifiDataT)}</span>` : '<span class="faint">none in the last few days</span>'],
     ['Unit\'s own WiFi', (() => { const a = unitAp(u); return `<span class="mono">${esc(a.ssid)}</span> · password <span class="mono" data-pw="${esc(a.pass)}">••••••••</span> <span class="link" data-showpw>show</span>${a.pending && a.named ? ' <span class="faint">(name reaches the unit on its next check-in)</span>' : ''}${!a.named ? ` <span class="faint">(${esc(cfg.nameMinFw)}+ uses the unit's name)</span>` : ''}`; })()],
