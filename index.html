@@ -160,6 +160,15 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
 .cmp-units input{display:none}
 .sw{width:10px;height:10px;border-radius:3px;display:inline-block;background:var(--line-2);flex:none}
 .s-c{fill:none;stroke-width:1.7} .s-r{stroke:#d97706;fill:none;stroke-width:1.7} .s-r2{stroke:#d97706;fill:none;stroke-width:1.5;stroke-dasharray:5 4;opacity:.7} .axis .ax-r{fill:#b45309}
+.phead{display:flex;align-items:flex-end;gap:12px;margin:2px 0 2px}
+.ptitle{font-size:19px;font-weight:600;line-height:1.25}
+.agroup{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line, rgba(128,128,128,.22))}
+.agroup:first-child{border-top:0;padding-top:0}
+.alabel{flex:0 0 96px;font-size:12px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.04em}
+tr.grp td{background:var(--surface-2);font-weight:600;font-size:12.5px;padding-top:9px}
+th[data-sort]{cursor:pointer;user-select:none}
+th[data-sort]:hover{color:var(--ink)}
+#unitPager{display:flex;align-items:center;gap:8px;padding:8px 2px 0;font-size:13px}
 </style>
 </head>
 <body>
@@ -170,18 +179,19 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
   <button class="btn sm" id="refreshBtn" title="Reload data">Refresh</button>
 </header>
 <nav class="tabs" role="tablist">
-  <button role="tab" data-tab="console" aria-selected="true">Console</button>
+  <button role="tab" data-tab="console" aria-selected="true">Fleet</button>
   <button role="tab" data-tab="unit">Unit</button>
-  <button role="tab" data-tab="compare">Compare</button>
-  <button role="tab" data-tab="matrix">Settings</button>
-  <button role="tab" data-tab="bringup">Bring-up</button>
-  <button role="tab" data-tab="setup">Setup</button>
+  <button role="tab" data-tab="compare">Trends</button>
+  <button role="tab" data-tab="matrix">Configuration</button>
+  <button role="tab" data-tab="bringup">Commissioning</button>
+  <button role="tab" data-tab="setup">Admin</button>
 </nav>
 <main>
 <div class="banner" id="snapBanner" hidden></div>
 
 <!-- ============ CONSOLE ============ -->
 <section data-view="console" class="on stack">
+  <div class="phead"><div><div class="ptitle">Fleet</div><div class="muted">What needs attention now, and the state of every unit.</div></div></div>
   <div class="grid g4" id="tiles"></div>
   <div class="card">
     <div class="row"><h2 style="margin:0">Firmware rollout</h2><span class="muted" id="latestTxt"></span><span class="sp"></span>
@@ -201,9 +211,11 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
         <button data-f="behind" aria-pressed="false">Behind</button><button data-f="deployed" aria-pressed="false">Deployed</button><button data-f="bench" aria-pressed="false">Bench</button>
       </div>
       <span class="sp"></span>
+      <select id="unitGroup" title="Group the list"><option value="">No grouping</option><option value="deploy">Group by deployment</option><option value="fw">Group by firmware</option><option value="sensor">Group by sensor</option><option value="path">Group by update path</option></select>
       <input type="text" id="unitSearch" placeholder="Search name or id" style="width:200px">
     </div>
     <div class="tbl-wrap"><table id="unitTbl"></table></div>
+      <div id="unitPager"></div>
     <div class="card bulk row" id="bulkBar"><b id="bulkN"></b><span class="sp"></span>
       <button class="btn sm" data-bulk="status">Request status</button>
       <button class="btn sm" data-bulk="update">Update firmware</button>
@@ -259,6 +271,7 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
 
 <!-- ============ COMPARE ============ -->
 <section data-view="compare" class="stack">
+  <div class="phead"><div><div class="ptitle">Trends</div><div class="muted">Compare units over time: battery, signal, wind and more.</div></div></div>
   <div class="card stack">
     <div class="row"><h2 style="margin:0">Units</h2><span class="muted" id="cmpCount"></span><span class="sp"></span>
       <button class="btn sm" data-cq="active">All active</button><button class="btn sm" data-cq="deployed">Deployed</button><button class="btn sm" data-cq="bench">Bench</button><button class="btn sm" data-cq="none">Clear</button></div>
@@ -275,6 +288,7 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
 
 <!-- ============ MATRIX ============ -->
 <section data-view="matrix" class="stack">
+  <div class="phead"><div><div class="ptitle">Configuration</div><div class="muted">Every unit against every setting. Differences from the fleet norm are highlighted.</div></div></div>
   <div class="card row">
     <span class="muted">Units as</span>
     <div class="seg" id="mxOrient"><button data-o="rows" aria-pressed="true">Rows</button><button data-o="cols" aria-pressed="false">Columns</button></div>
@@ -291,6 +305,7 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
 
 <!-- ============ BRING-UP ============ -->
 <section data-view="bringup" class="stack">
+  <div class="phead"><div><div class="ptitle">Commissioning</div><div class="muted">Take a new unit from bare board to signed-off, step by step, over USB.</div></div></div>
   <div id="serialBanner"></div>
   <div class="card row conn">
     <b id="wzUnit">New unit</b><span class="faint mono" id="wzFw"></span>
@@ -398,6 +413,7 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
 
 <!-- ============ SETUP ============ -->
 <section data-view="setup" class="stack">
+  <div class="phead"><div><div class="ptitle">Admin</div><div class="muted">Connect this browser to the fleet, and choose how commands are sent.</div></div></div>
   <div class="grid g2">
     <div class="card stack">
       <h2>Live data</h2>
@@ -483,7 +499,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-02 09:30';   // bump on every published change - shown in the header
+const BUILD = '2026-12-02 10:30';   // bump on every published change - shown in the header
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -799,10 +815,10 @@ async function loadData(quiet){
   const sb = $('#snapBanner'); sb.hidden = SOURCE === 'live';
   if (SOURCE !== 'live') sb.innerHTML = `<div class="row"><b style="flex:1;min-width:240px">Not connected. Nothing is shown and no command can be sent until the console is connected to the fleet sheet.</b>
     <button class="btn sm pri" onclick="showTab('setup')">Connect</button></div>
-    <div class="small" style="margin-top:4px">Ask whoever manages the fleet for the console's setup link (Setup → Copy setup link), and open it in a normal browser window. Private/Incognito windows forget it when closed.</div>`;
+    <div class="small" style="margin-top:4px">Ask whoever manages the fleet for the console's setup link (Admin → Copy setup link), and open it in a normal browser window. Private/Incognito windows forget it when closed.</div>`;
   $('#srcDot').className = 'dot ' + (SOURCE==='live' ? 'good' : 'warn');
   $('#srcText').textContent = SOURCE==='live' ? `Live · ${new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}` : 'Not connected';
-  $('#srcPill').title = SOURCE==='live' ? 'Reading the fleet sheet through Apps Script' : 'Built-in copy of the sheet. Connect live data in Setup.';
+  $('#srcPill').title = SOURCE==='live' ? 'Reading the fleet sheet through Apps Script' : 'Built-in copy of the sheet. Connect live data in Admin.';
 }
 async function checkLatest(){
   if (!cfg.autoLatest) return;
@@ -830,7 +846,7 @@ const Q_STATE = { queued:['warn','Queued - waiting its turn'], sent:['warn','Sen
 function renderPending(id){
   const el = $('#uActNote'); if (!el) return;
   const p = PEND[id] || [];
-  const base = (SOURCE==='live' || cfg.route==='aio') ? 'Commands are queued and go out one at a time; each is confirmed by the unit on its next wake.' : 'Not connected. Connect in Setup to send commands.';
+  const base = (SOURCE==='live' || cfg.route==='aio') ? 'Commands are queued and go out one at a time; each is confirmed by the unit on its next wake.' : 'Not connected. Connect in Admin to send commands.';
   el.innerHTML = (p.length ? `<b>${p.length} command${p.length===1?'':'s'} pending:</b> ` + p.map(q => `<span class="mono">${esc(q.Command)}</span> (${esc(q.State)})`).join(' · ') + '<br>' : '') + esc(base);
 }
 const RISKY = { restart:'Reboots the unit. It will be offline for about a minute.', 'store=1':'Parks the unit in STORAGE: radio-dark until sun or a magnet wakes it. You cannot reach it remotely until then.', 'otarevert=1':'Rolls the unit back to its previous firmware and reboots it.' };
@@ -839,7 +855,7 @@ async function sendCommand(station, c){
   const entry = { t: Date.now(), station, c: c.replace(/((?:wificreds|wifiget)=[^|]*\|)[^|]*/, '$1••••'), ok:false, msg:'' };
   try {
     if (cfg.route === 'script'){
-      if (!cfg.endpoint || !cfg.token) throw new Error('Connect live data in Setup to send commands');
+      if (!cfg.endpoint || !cfg.token) throw new Error('Connect live data in Admin to send commands');
       const j = await getJSON({cmd:'dash_send', station, command: c}); entry.ok = true;
       entry.msg = j.state === 'queued' ? 'queued #' + j.id : 'sent via ' + j.feed;
       refreshQueue();
@@ -999,7 +1015,7 @@ const ACT = {
   },
   async rename(ids){
     const u = BY[ids[0]]; if (!u) return;
-    if (SOURCE !== 'live') return toast('Connect live data in Setup first');
+    if (SOURCE !== 'live') return toast('Connect live data in Admin first');
     const r = await modal(`<h2>Rename ${esc(u.label)}</h2>
       <div class="muted">Changes the Label in Fleet Settings. ${cmpVer(u.fw, cfg.nameMinFw) >= 0 ? 'The unit picks up the new name too, and shows it on its WiFi network and page.' : `The unit itself shows names from firmware ${esc(cfg.nameMinFw)}.`}</div>
       <label class="field" style="margin-top:12px"><span>Name (up to 24 characters; " \\ | are dropped)</span><input type="text" id="mName" maxlength="40" value="${esc(u.label === u.id ? '' : u.label)}"></label>
@@ -1028,7 +1044,7 @@ const ACT = {
   },
   async settings(ids){
     const u = BY[ids[0]]; if (!u) return;
-    if (SOURCE !== 'live') return toast('Connect live data in Setup first');
+    if (SOURCE !== 'live') return toast('Connect live data in Admin first');
     const S = u.s, F = u.full || {};
     const chemNow = v => v === '' || v == null ? '' : /lfp|lifepo|^1/i.test(String(v)) ? '1' : '0';
     const fields = [
@@ -1186,6 +1202,9 @@ function setFavicon(level){   // level: '' | 'warn' | 'bad'
 
 /* ===================== render: console ===================== */
 let unitFilter = 'all', SEL = new Set();
+let QOPEN = new Set();                                   // batch 2: expanded service-queue groups
+let unitSort = { k:'sev', d:-1 }, unitGroup = '', unitPage = 0;   // batch 2: fleet table sort / grouping / paging
+const UNIT_PAGE = 50;
 function renderAll(){ renderConsole(); renderUnitPicker(); renderUnit(); renderCompare(); renderMatrix(); renderWizard(); }
 
 function renderConsole(){
@@ -1212,15 +1231,32 @@ function renderConsole(){
   const b = $('#batchUpdBtn'); b.textContent = `Update ${ready.length} eligible`; b.disabled = !ready.length;
   b.onclick = () => ACT.update(ready.map(u=>u.id));
   // queue
-  const q = UNITS.flatMap(u => u.issues.filter(i => i.sev >= 1 || (i.sev===0 && !u.dormant))).sort((a,b)=>b.sev-a.sev || a.u.label.localeCompare(b.u.label));
+  // Batch 2: the queue is grouped by issue (3+ units with the same issue collapse into one line with
+  // an "all" action), and an issue can be snoozed for 24 h so known problems stop shouting.
+  const SNZ = store.get('fleetConsole.snooze.v1', {}), nowMs = Date.now();
+  const allQ = UNITS.flatMap(u => u.issues.filter(i => i.sev >= 1 || (i.sev===0 && !u.dormant)));
+  const q = allQ.filter(i => !((SNZ[i.u.id + '|' + i.title] || 0) > nowMs)).sort((a,b)=>b.sev-a.sev || a.u.label.localeCompare(b.u.label));
+  const nSnz = allQ.length - q.length;
   const noSim = active.filter(u => !u.iccid && !u.offline), simOk = noSim.filter(u => cmpVer(u.fw, cfg.iccidMinFw) >= 0);
   const simItem = noSim.length ? `<li><span class="dot"></span><div class="body"><div><span class="t">SIM ICCID not on record</span> <span class="muted">· ${noSim.length} unit${noSim.length===1?'':'s'}</span></div>
-      <div class="d">${esc(noSim.map(u=>u.label).join(', '))}. ${simOk.length ? `${simOk.length} can report it now (firmware ${esc(cfg.iccidMinFw)}+).` : `They need firmware ${esc(cfg.iccidMinFw)}+ to report it remotely, or the bring-up test on the bench.`}</div></div>
+      <div class="d">${esc(noSim.slice(0,6).map(u=>u.label).join(', '))}${noSim.length > 6 ? ` and ${noSim.length-6} more` : ''}. ${simOk.length ? `${simOk.length} can report it now (firmware ${esc(cfg.iccidMinFw)}+).` : `They need firmware ${esc(cfg.iccidMinFw)}+ to report it remotely, or the bring-up test on the bench.`}</div></div>
       <div class="row"><button class="btn sm" data-iccids="${noSim.map(u=>u.id).join(',')}">${simOk.length ? `Request from ${simOk.length}` : 'How?'}</button></div></li>` : '';
-  $('#queue').innerHTML = (q.length || simItem) ? (q.map((i,ix) => `<li><span class="dot ${sevCls(i.sev)}"></span><div class="body">
+  const qRow = i => `<li><span class="dot ${sevCls(i.sev)}"></span><div class="body">
       <div><span class="link t" data-open="${i.u.id}">${esc(i.u.label)}</span> <span class="muted">· ${esc(i.title)}</span></div><div class="d">${esc(i.detail||'')}</div></div>
-      <div class="row">${i.actions.map(([a,l])=>`<button class="btn sm" data-qa="${a}" data-id="${i.u.id}">${esc(l)}</button>`).join('')}</div></li>`).join('') + simItem)
-    : '<div class="empty">Nothing needs attention.</div>';
+      <div class="row">${i.actions.map(([a,l])=>`<button class="btn sm" data-qa="${a}" data-id="${i.u.id}">${esc(l)}</button>`).join('')}<button class="btn sm" data-snz="${esc(i.u.id + '|' + i.title)}" title="Hide this for 24 hours">Snooze</button></div></li>`;
+  const qGroups = {}; q.forEach(i => (qGroups[i.title] ||= []).push(i));
+  const qHtml = Object.entries(qGroups).sort((x,y) => Math.max(...y[1].map(i=>i.sev)) - Math.max(...x[1].map(i=>i.sev)) || x[0].localeCompare(y[0])).map(([title, arr]) => {
+    if (arr.length < 3) return arr.map(qRow).join('');
+    const ids = arr.map(i=>i.u.id).join(','), open = QOPEN.has(title);
+    return `<li><span class="dot ${sevCls(Math.max(...arr.map(i=>i.sev)))}"></span><div class="body">
+      <div><span class="t">${esc(title)}</span> <span class="muted">· ${arr.length} units</span></div>
+      <div class="d">${esc(arr.slice(0,6).map(i=>i.u.label).join(', '))}${arr.length>6 ? ` and ${arr.length-6} more` : ''}</div></div>
+      <div class="row">${arr[0].actions.map(([a,l])=>`<button class="btn sm" data-qa="${a}" data-ids="${ids}">${esc(l)} all ${arr.length}</button>`).join('')}
+        <button class="btn sm" data-qsel="${ids}" title="Tick these units in the table below">Select</button>
+        <button class="btn sm" data-qopen="${esc(title)}">${open ? 'Hide' : 'Show'}</button></div></li>` + (open ? arr.map(qRow).join('') : '');
+  }).join('');
+  const snzLine = nSnz ? `<li><span class="dot"></span><div class="body"><div class="d">${nSnz} snoozed issue${nSnz===1?'':'s'} hidden</div></div><div class="row"><button class="btn sm" data-snzclear>Show again</button></div></li>` : '';
+  $('#queue').innerHTML = (qHtml || simItem || snzLine) ? qHtml + simItem + snzLine : '<div class="empty">Nothing needs attention.</div>';
   renderUnitTable(); renderCmdLog();
 }
 function renderCmdLog(){
@@ -1256,9 +1292,16 @@ function renderUnitTable(){
   const q = $('#unitSearch').value.trim().toLowerCase();
   let list = UNITS.filter(u => !q || (u.label+' '+u.id).toLowerCase().includes(q));
   list = list.filter(u => ({ all:true, attn:u.sev>=1, behind:u.behind && !u.dormant, deployed:u.deployed, bench:/bench/i.test(u.deploy) })[unitFilter]);
-  list.sort((a,b) => (a.dormant-b.dormant) || (b.sev-a.sev) || a.label.localeCompare(b.label));
-  $('#unitTbl').innerHTML = `<thead><tr><th style="width:28px"><input type="checkbox" id="selAll" aria-label="Select all"></th><th>Unit</th><th>Status</th><th>Firmware</th><th>Update path</th><th class="num">Battery</th><th>Signal</th><th>Last seen</th><th class="hide-sm">Deployment</th></tr></thead><tbody>` +
-    (list.length ? list.map(u => { const [c,t] = statusOf(u); return `<tr style="${u.dormant?'opacity:.55':''}">
+  const gkey = u => ({ deploy: u.deploy || 'No deployment status', fw: u.fw || 'Unknown firmware', sensor: (u.s && u.s.Sensor) || 'Sensor not reported', path: PATHS[u.path]?.t || '' })[unitGroup] || '';
+  const sval = { label: u => u.label.toLowerCase(), sev: u => u.sev, fw: u => u.fw || '', path: u => PATHS[u.path]?.t || '', batt: u => u.battV ?? -1, rsrp: u => u.rsrp ?? -999, seen: u => u.lastSeen || 0, deploy: u => u.deploy || '' };
+  const scmp = (a,b) => unitSort.k === 'fw' ? cmpVer(a.fw||'V0.0.0', b.fw||'V0.0.0') : (sval[unitSort.k](a) < sval[unitSort.k](b) ? -1 : sval[unitSort.k](a) > sval[unitSort.k](b) ? 1 : 0);
+  list.sort((a,b) => (unitGroup ? gkey(a).localeCompare(gkey(b)) : 0) || (a.dormant-b.dormant) || unitSort.d * scmp(a,b) || a.label.localeCompare(b.label));
+  const pages = Math.max(1, Math.ceil(list.length / UNIT_PAGE)); if (unitPage >= pages) unitPage = pages - 1;
+  const page = list.slice(unitPage * UNIT_PAGE, (unitPage + 1) * UNIT_PAGE);
+  const grpHead = (u, ix) => unitGroup && (ix === 0 || gkey(page[ix-1]) !== gkey(u)) ? `<tr class="grp"><td colspan="9">${esc(gkey(u))} · ${list.filter(x => gkey(x) === gkey(u)).length}</td></tr>` : '';
+  const sth = (k, label, cls='') => `<th data-sort="${k}"${cls ? ` class="${cls}"` : ''} title="Sort by ${label.toLowerCase()}">${label}${unitSort.k === k ? (unitSort.d > 0 ? ' ▲' : ' ▼') : ''}</th>`;
+  $('#unitTbl').innerHTML = `<thead><tr><th style="width:28px"><input type="checkbox" id="selAll" aria-label="Select all"></th>${sth('label','Unit')}${sth('sev','Status')}${sth('fw','Firmware')}${sth('path','Update path')}${sth('batt','Battery','num')}${sth('rsrp','Signal')}${sth('seen','Last seen')}${sth('deploy','Deployment','hide-sm')}</tr></thead><tbody>` +
+    (list.length ? page.map((u, ix) => { const [c,t] = statusOf(u); return grpHead(u, ix) + `<tr style="${u.dormant?'opacity:.55':''}">
       <td><input type="checkbox" data-sel="${u.id}" ${SEL.has(u.id)?'checked':''} aria-label="Select ${esc(u.label)}"></td>
       <td><span class="link" data-open="${u.id}"><b>${esc(u.label)}</b></span><div class="faint mono" style="font-size:11.5px">${u.id}</div></td>
       <td><span class="row" style="gap:6px;flex-wrap:nowrap"><span class="dot ${c}"></span>${esc(t)}</span>${PEND[u.id] ? `<div class="faint" style="font-size:11.5px">${PEND[u.id].length} command${PEND[u.id].length===1?'':'s'} pending</div>` : ''}</td>
@@ -1267,6 +1310,12 @@ function renderUnitTable(){
       <td>${u.rsrp!=null ? u.rsrp+' dBm'+signalBars(u.rsrp) : '<span class="faint">—</span>'}${u.cinr!=null?`<span class="faint"> · CINR ${u.cinr}</span>`:''}</td>
       <td title="${esc(fmtTime(u.lastSeen))}">${ago(u.lastSeen)}${u.wind?.src && u.wind.t && NOW-u.wind.t < 90*60e3 ? `<div class="faint" style="font-size:11.5px">${esc(u.wind.src)}${u.wind.spd!=null?` · ${u.wind.spd.toFixed(1)} kt`:''}</div>`:''}</td><td class="hide-sm muted">${esc(u.deploy)}</td></tr>`; }).join('')
       : `<tr><td colspan="9"><div class="empty">No units match.</div></td></tr>`) + '</tbody>';
+  $$('#unitTbl th[data-sort]').forEach(th => th.onclick = () => { const k = th.dataset.sort;
+    unitSort = unitSort.k === k ? { k, d: -unitSort.d } : { k, d: (k === 'sev' || k === 'seen') ? -1 : 1 }; unitPage = 0; renderUnitTable(); });
+  $('#unitPager').innerHTML = list.length > UNIT_PAGE ? `<span class="muted">${unitPage*UNIT_PAGE + 1}–${Math.min(list.length, (unitPage+1)*UNIT_PAGE)} of ${list.length}</span><span class="sp"></span>
+    <button class="btn sm" id="upPrev" ${unitPage === 0 ? 'disabled' : ''}>Previous</button><button class="btn sm" id="upNext" ${unitPage >= pages-1 ? 'disabled' : ''}>Next</button>` : '';
+  if ($('#upPrev')) $('#upPrev').onclick = () => { unitPage--; renderUnitTable(); };
+  if ($('#upNext')) $('#upNext').onclick = () => { unitPage++; renderUnitTable(); };
   $('#selAll').onchange = e => { list.forEach(u => e.target.checked ? SEL.add(u.id) : SEL.delete(u.id)); renderUnitTable(); };
   updateBulk();
 }
@@ -1305,7 +1354,7 @@ document.addEventListener('click', e => { if (e.target.closest('#uBuReload')) re
 const BU_CACHE = new Map();
 async function renderBringupHist(force){
   const id = CUR, el = $('#uBringup'); if (!el || !id) return;
-  if (SOURCE !== 'live') { el.innerHTML = '<span class="faint">Connect live data in Setup to see bring-up records.</span>'; return; }
+  if (SOURCE !== 'live') { el.innerHTML = '<span class="faint">Connect live data in Admin to see bring-up records.</span>'; return; }
   if (force) BU_CACHE.delete(id);
   if (!BU_CACHE.has(id)) {
     el.innerHTML = '<span class="faint">Loading…</span>';
@@ -1356,7 +1405,7 @@ function renderUnit(){
   const [c,t] = statusOf(u);
   $('#uTitle').textContent = u.label;
   $('#uSub').textContent = `${u.id} · ${u.deploy || 'no deployment set'} · ${u.sensor || 'sensor ?'}`;
-  $('#uChips').innerHTML = `<span class="chip ${c}">${esc(t)}</span>${pathChip(u.path)}<span class="chip mono">${esc(u.fw)}</span>`;
+  $('#uChips').innerHTML = `<span class="chip ${c}">${esc(t)}</span>${(u.path === 'offline' || u.path === 'dormant') ? '' : pathChip(u.path)}<span class="chip mono">${esc(u.fw)}</span>`;
   const bar = (v, lo, hi) => { if (v==null) return ''; const n = Math.max(0, Math.min(4, Math.round((v-lo)/(hi-lo)*4))); const cl = n>=3?'good':n===2?'warn':'bad'; return `<span class="bars ${cl}">${[5,8,11,14].map((h,i)=>`<i class="${i<n?'on':''}" style="height:${h}px"></i>`).join('')}</span>`; };
   const viaWifi = u.otaProven ? 'WiFi proven for updates' : '';
   $('#uConn').innerHTML = kv([
@@ -1378,7 +1427,7 @@ function renderUnit(){
     ['Network on the unit', W.ssid || u.ssid ? `<span class="mono">${esc(W.ssid || u.ssid)}</span>${T?.ssid ? '' : ' <span class="faint">(from the sheet)</span>'}` : '<span class="faint">none</span>'],
     ['Last check', T ? `${T.ok===1?'<span class="chip good">OK</span>':T.ok===2?'<span class="chip">Pending</span>':'<span class="chip bad">Failed</span>'} ${esc(T.txt)}${T.rssi ? ` · ${T.rssi} dBm` : ''} <span class="faint">· ${ago(T.t)}</span>` : `<span class="faint">${cmpVer(u.fw, cfg.wifiTestMinFw) >= 0 ? 'never run. Press Test WiFi now' : 'needs firmware ' + esc(cfg.wifiTestMinFw) + '+'}</span>`],
     ['Last data over WiFi', u.wifiDataT ? `${ago(u.wifiDataT)} <span class="faint">· ${fmtTime(u.wifiDataT)}</span>` : '<span class="faint">none in the last few days</span>'],
-    ['Unit\'s own WiFi', (() => { const a = unitAp(u); return `<span class="mono">${esc(a.ssid)}</span> · password <span class="mono">${esc(a.pass)}</span>${a.pending && a.named ? ' <span class="faint">(name reaches the unit on its next check-in)</span>' : ''}${!a.named ? ` <span class="faint">(${esc(cfg.nameMinFw)}+ uses the unit's name)</span>` : ''}`; })()],
+    ['Unit\'s own WiFi', (() => { const a = unitAp(u); return `<span class="mono">${esc(a.ssid)}</span> · password <span class="mono" data-pw="${esc(a.pass)}">••••••••</span> <span class="link" data-showpw>show</span>${a.pending && a.named ? ' <span class="faint">(name reaches the unit on its next check-in)</span>' : ''}${!a.named ? ` <span class="faint">(${esc(cfg.nameMinFw)}+ uses the unit's name)</span>` : ''}`; })()],
     ['Backhaul setting', u.bh ? esc({cell:'cellular', auto:'auto (WiFi, falling back to cellular)', wifi:'WiFi only'}[u.bh] || u.bh) : '<span class="faint">not reported yet</span>'],
     u.wfail ? ['WiFi misses in a row', `<span class="chip warn">${u.wfail}</span>`] : null
   ]);
@@ -1401,7 +1450,12 @@ function renderUnit(){
   renderBringupHist();
   const A = [['settings','Settings…'],['rename','Rename'],['status','Request status'],['update',`Update to ${cfg.latestFw}`, !u.behind],['creds','Push WiFi creds'],['bandscan','Band scan'],['iccid','Request SIM ICCID', false, false, cmpVer(u.fw, cfg.iccidMinFw) < 0 ? `Needs firmware ${cfg.iccidMinFw}+` : ''],['diroffset','Dir offset'],['backhaul','Backhaul'],['daymode', u.s.Force && u.s.Force !== '0' ? `Day/night: forced ${u.s.Force === '1' ? 'day' : 'night'}` : 'Day/night mode'],['restart','Restart','',1],['storage','Storage','',1],['revert','Revert firmware','',1]];
   if (u.storage) A.splice(A.findIndex(x => x[0]==='storage'),1,['unstore','Unpark']);
-  $('#uActions').innerHTML = A.map(([a,l,dis,d,tip]) => `<button class="btn ${d?'danger':''} ${a==='update'&&u.path==='remote'?'pri':''}" data-ua="${a}" ${dis?'disabled title="Already on latest"':''} ${tip?`title="${esc(tip)}"`:''}>${esc(l)}${tip?' <span class="faint" style="font-size:11.5px">· '+esc(cfg.iccidMinFw)+'+</span>':''}</button>`).join('');
+  const _ab = ([a,l,dis,d,tip]) => `<button class="btn ${d?'danger':''} ${a==='update'&&u.path==='remote'?'pri':''}" data-ua="${a}" ${dis?'disabled title="Already on latest"':''} ${tip?`title="${esc(tip)}"`:''}>${esc(l)}${tip?' <span class="faint" style="font-size:11.5px">· '+esc(cfg.iccidMinFw)+'+</span>':''}</button>`;
+  const _AG = [['Check', ['status','bandscan','iccid']], ['Configure', ['settings','rename','creds','backhaul','diroffset','daymode']],
+               ['Firmware', ['update','revert']], ['Power', ['restart','storage','unstore']]];
+  $('#uActions').style.display = 'block';
+  $('#uActions').innerHTML = _AG.map(([name, keys]) => { const bs = keys.map(k => A.find(x => x[0] === k)).filter(Boolean);
+    return bs.length ? `<div class="agroup"><span class="alabel">${name}</span>${bs.map(_ab).join('')}</div>` : ''; }).join('');
   renderPending(u.id);
   renderEvents();
   renderHistory();
@@ -1496,7 +1550,7 @@ async function renderEvents(force){
   // wind data
   more.hidden = false;
   if (SOURCE !== 'live'){ more.hidden = true; src.textContent = 'snapshot';
-    const w = u.wind; tbl.innerHTML = w ? `<thead><tr><th>When</th><th class="num">Speed kt</th><th class="num">Gust kt</th><th class="num">Dir °</th><th>Source</th></tr></thead><tbody><tr><td>${ago(w.t)}</td><td class="num">${w.spd ?? '—'}</td><td class="num">${w.gust ?? '—'}</td><td class="num">${w.dir ?? '—'}</td><td>${esc(w.src)}</td></tr></tbody>` + '<caption class="faint" style="caption-side:bottom;padding:8px">Latest reading only. Connect live data in Setup to see recent wind rows.</caption>' : evEmpty('No wind data. Connect live data in Setup.');
+    const w = u.wind; tbl.innerHTML = w ? `<thead><tr><th>When</th><th class="num">Speed kt</th><th class="num">Gust kt</th><th class="num">Dir °</th><th>Source</th></tr></thead><tbody><tr><td>${ago(w.t)}</td><td class="num">${w.spd ?? '—'}</td><td class="num">${w.gust ?? '—'}</td><td class="num">${w.dir ?? '—'}</td><td>${esc(w.src)}</td></tr></tbody>` + '<caption class="faint" style="caption-side:bottom;padding:8px">Latest reading only. Connect live data in Admin to see recent wind rows.</caption>' : evEmpty('No wind data. Connect live data in Admin.');
     return; }
   const id = u.id, want = EV_N.wind, c = WIND_CACHE.get(id);
   if (force || !c || c.n < want || Date.now() - c.at > 120e3){
@@ -2092,7 +2146,7 @@ async function sendConfig(){
 let cloudTimer = 0;
 function cloudStart(){
   clearInterval(cloudTimer);
-  if (SOURCE !== 'live'){ $('#clState').textContent = 'Connect live data in Setup to check the cloud.'; return; }
+  if (SOURCE !== 'live'){ $('#clState').textContent = 'Connect live data in Admin to check the cloud.'; return; }
   WZ.cloudT0 = Date.now(); cloudTick(); cloudTimer = setInterval(cloudTick, 20000);
 }
 async function cloudTick(){
@@ -2145,7 +2199,7 @@ async function saveBringup(stage){
 function download(name, text, type='text/plain'){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 2000); }
 async function finishUnit(){
   const id = WZ.ident.station; if (!id) return;
-  if (SOURCE !== 'live') return toast('Connect live data in Setup first');
+  if (SOURCE !== 'live') return toast('Connect live data in Admin first');
   const msgs = [];
   try {
     const nm = nameFromLabel($('#rLabel').value, id);
@@ -2183,12 +2237,21 @@ function setRefresh(){ clearInterval(refreshTimer); if (cfg.refreshMin > 0 && cf
 
 /* ===================== events ===================== */
 function showTab(name){ $$('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name)); $$('section[data-view]').forEach(s => s.classList.toggle('on', s.dataset.view === name)); if (name==='unit') renderHistory(); if (name==='compare') drawCompare(); history.replaceState(null, '', '#'+name); }
-function openUnit(id){ setCur(id); $('#uPick').value = id; renderUnit(); showTab('unit'); window.scrollTo(0,0); }
+document.addEventListener('click', e => {   // batch 2: queue snooze / expand / select, password reveal
+  const t = e.target.closest('[data-snz],[data-snzclear],[data-qopen],[data-qsel],[data-showpw]'); if (!t) return;
+  if (t.dataset.showpw !== undefined){ const p = t.previousElementSibling; const shown = t.textContent === 'hide';
+    p.textContent = shown ? '••••••••' : p.dataset.pw; t.textContent = shown ? 'show' : 'hide'; return; }
+  if (t.dataset.snz){ const z = store.get('fleetConsole.snooze.v1', {}); z[t.dataset.snz] = Date.now() + 24*3600e3; store.set('fleetConsole.snooze.v1', z); toast('Snoozed for 24 hours'); return renderConsole(); }
+  if (t.dataset.snzclear !== undefined){ store.set('fleetConsole.snooze.v1', {}); return renderConsole(); }
+  if (t.dataset.qopen){ QOPEN.has(t.dataset.qopen) ? QOPEN.delete(t.dataset.qopen) : QOPEN.add(t.dataset.qopen); return renderConsole(); }
+  if (t.dataset.qsel){ t.dataset.qsel.split(',').forEach(id => SEL.add(id)); renderUnitTable(); $('#unitTbl').scrollIntoView?.({behavior:'smooth', block:'start'}); toast(`${SEL.size} unit${SEL.size===1?'':'s'} selected - choose an action in the bar under the table`); }
+});
+function openUnit(id){ setCur(id); $('#uPick').value = id; renderUnit(); showTab('unit'); window.scrollTo(0,0); try { history.replaceState(null, '', location.pathname + '#unit=' + id); } catch(e){} }
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-open],[data-qa],[data-ua],[data-bulk],[data-mxc],[data-qc],[data-iccids]'); if (!t) return;
   if (t.dataset.iccids) return ACT.iccid(t.dataset.iccids.split(','));
   if (t.dataset.open) return openUnit(t.dataset.open);
-  if (t.dataset.qa) return ACT[t.dataset.qa]?.([t.dataset.id]);
+  if (t.dataset.qa) return ACT[t.dataset.qa]?.(t.dataset.ids ? t.dataset.ids.split(',') : [t.dataset.id]);
   if (t.dataset.ua) return ACT[t.dataset.ua]?.([CUR]);
   if (t.dataset.qc) { $('#tmIn').value = t.dataset.qc; return sendTerm(); }
   if (t.dataset.mxc){ const id = t.dataset.mxc; MXSEL.has(id) ? MXSEL.delete(id) : MXSEL.add(id); return renderMatrix(); }
@@ -2201,7 +2264,8 @@ document.addEventListener('change', e => {
 $$('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 $('#refreshBtn').onclick = () => loadData();
 $('#unitSearch').oninput = renderUnitTable;
-$$('#unitFilter button').forEach(b => b.onclick = () => { unitFilter = b.dataset.f; $$('#unitFilter button').forEach(x => x.setAttribute('aria-pressed', x===b)); renderUnitTable(); });
+$('#unitGroup').onchange = e => { unitGroup = e.target.value; unitPage = 0; renderUnitTable(); };
+$$('#unitFilter button').forEach(b => b.onclick = () => { unitPage = 0; unitFilter = b.dataset.f; $$('#unitFilter button').forEach(x => x.setAttribute('aria-pressed', x===b)); renderUnitTable(); });
 $('#clrLog').onclick = () => { CMDLOG = []; store.set(LOG_KEY, CMDLOG); renderCmdLog(); };
 $('#uPick').onchange = e => { setCur(e.target.value); renderUnit(); };
 const stepUnit = d => { const o = [...$('#uPick').options].map(x=>x.value), i = o.indexOf(CUR); setCur(o[(i+d+o.length)%o.length]); $('#uPick').value = CUR; renderUnit(); };
@@ -2300,7 +2364,7 @@ $('#cForget').onclick = () => { cfg.token = ''; cfg.aioKey = ''; saveCfg(); fill
   $('#buildTag').textContent = 'build ' + BUILD;
   fillSetup(); setSerialUI(); fillFwSelects(); renderWizard(); addEyes();
   const tab = location.hash.slice(1); if (['console','unit','compare','matrix','bringup','setup'].includes(tab)) showTab(tab);
-  loadData().then(checkLatest); loadFirmwareList(); setRefresh();
+  loadData().then(() => { const mu = /^#unit=(st-[0-9a-f]{6})/.exec(location.hash); if (mu && BY[mu[1]]) openUnit(mu[1]); }).then(checkLatest); loadFirmwareList(); setRefresh();
 })();
 </script>
 </body>
