@@ -504,7 +504,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-02 10:14';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-02 10:20';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -590,7 +590,9 @@ function buildUnits(){
     const u = {
       id:s.Station, label:s.Label || s.Station, deploy:s['Deployment Status'] || '', s, full, any, fn:f, rows,
       fw, chem, battV, mode: any.Mode || s.Mode || '',
-      rsrp: num(full.RSRP ?? s.RSRP) ?? num(s.RSRP), rsrq: num(full.RSRQ), cinr: num(full.CINR), band: full.Band,
+      // The newest full status decides: a unit on WiFi reports no cellular signal, and the older value kept
+      // in Fleet Settings must not be shown as if it were current (it is kept as rsrpOld).
+      rsrp: full._t ? num(full.RSRP) : num(s.RSRP), rsrpOld: num(s.RSRP), rsrq: num(full.RSRQ), cinr: num(full.CINR), band: full.Band,
       reboots: num(any.Reboots ?? s.Reboots) ?? num(s.Reboots), txf: num(s['Tx-fails']), txfTotal: num(full['Tx fail total']),
       lastSeen, sensor: s.Sensor || full.Sensor || '', iccid: s.ICCID || '', imei: full.IMEI || '',
       ssid: s['WiFi SSID'] || '', wifiRec: (DATA.wifiRec || {})[s.Station] || null, upd: s['Update Result'] || '', diroff: s['Dir Offset (°)'] || '',
@@ -1312,6 +1314,8 @@ function qLine(q, ix, txt){
   const tries = Number(q.Tries) > 1 ? ` · try ${esc(q.Tries)}` : '';
   if (q.State === 'sent'){
     const t = parseTs(q['Last sent']) || parseTs(q.Created);
+    const uv = /^(wifiupdate|wifiget)=/.test(q.Command) && (/\/download\/(V\d+\.\d+\.\d+)\//.exec(q.Command) || [])[1];
+    if (uv && BY[q.Station] && BY[q.Station].fw === uv) return `Sent ${esc(ago(t))} · done: the unit is now running ${esc(uv)}`;
     return `Sent ${esc(ago(t))} · ${canAck ? 'waiting for the unit to confirm' : 'this firmware can\'t confirm, so the queue moves on once the unit has reported (7 min at most)'}${tries}`;
   }
   if (q.State === 'queued'){
@@ -1373,7 +1377,7 @@ function renderUnitTable(){
       <td><span class="row" style="gap:6px;flex-wrap:nowrap"><span class="dot ${c}"></span>${esc(t)}</span>${PEND[u.id] ? `<div class="faint" style="font-size:11.5px">${PEND[u.id].length} command${PEND[u.id].length===1?'':'s'} pending</div>` : ''}</td>
       <td class="mono">${esc(u.fw)}</td><td>${pathChip(u.path)}</td>
       <td class="num">${u.battV!=null ? u.battV.toFixed(2)+' V' : '<span class="faint">—</span>'}</td>
-      <td>${u.rsrp!=null ? u.rsrp+' dBm'+signalBars(u.rsrp) : '<span class="faint">—</span>'}${u.cinr!=null?`<span class="faint"> · CINR ${u.cinr}</span>`:''}</td>
+      <td>${u.rsrp!=null ? u.rsrp+' dBm'+signalBars(u.rsrp) : (u.wind?.src === 'WiFi' && u.wtest?.rssi ? `<span class="faint">WiFi</span> ${u.wtest.rssi} dBm` : '<span class="faint">—</span>')}${u.rsrp!=null && u.cinr!=null?`<span class="faint"> · CINR ${u.cinr}</span>`:''}</td>
       <td title="${esc(fmtTime(u.lastSeen))}">${ago(u.lastSeen)}${u.wind?.src && u.wind.t && NOW-u.wind.t < 90*60e3 ? `<div class="faint" style="font-size:11.5px">${esc(u.wind.src)}${u.wind.spd!=null?` · ${u.wind.spd.toFixed(1)} kt`:''}</div>`:''}</td><td class="hide-sm muted">${esc(u.deploy)}</td></tr>`; }).join('')
       : `<tr><td colspan="9"><div class="empty">No units match.</div></td></tr>`) + '</tbody>';
   $$('#unitTbl th[data-sort]').forEach(th => th.onclick = () => { const k = th.dataset.sort;
@@ -1480,7 +1484,7 @@ function renderUnit(){
     ['SIM ICCID', u.iccid ? `<span class="mono">${esc(u.iccid)}</span>` : `<span class="faint">not on record</span> <button class="btn sm" data-ua="iccid">Request</button>`],
     ['Operator', nr],
     ['Serving band', u.band && u.band !== '0' && u.band !== '-1' ? 'B' + esc(u.band) : '<span class="faint">—</span>'],
-    ['RSRP', u.rsrp!=null ? `${u.rsrp} dBm ${bar(u.rsrp,-120,-80)}` : null],
+    ['RSRP', u.rsrp!=null ? `${u.rsrp} dBm ${bar(u.rsrp,-120,-80)}` : (u.wind?.src === 'WiFi' ? `<span class="faint">not in use (on WiFi)${u.rsrpOld != null ? ` · last cellular reading ${u.rsrpOld} dBm` : ''}</span>` : null)],
     ['RSRQ', u.rsrq!=null ? `${u.rsrq} dB ${bar(u.rsrq,-20,-5)}` : null],
     ['CINR', u.cinr!=null ? `${u.cinr} dB ${bar(u.cinr,-5,20)}` : null],
     ['Modem SVN', u.svn ? esc(u.svn) : null],
