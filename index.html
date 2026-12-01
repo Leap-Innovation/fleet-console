@@ -1,0 +1,1581 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fleet console · Weatherstation Pro</title>
+<style>
+:root{
+  --bg:#f6f7f9; --surface:#fff; --surface-2:#f1f3f5; --ink:#15181c; --ink-2:#5b636e; --ink-3:#8a929c;
+  --line:#e2e5e9; --line-2:#cfd4da;
+  --good:#1b7f3b; --good-bg:#e6f4ea; --warn:#a65b00; --warn-bg:#fdf1e1; --bad:#c42b2b; --bad-bg:#fbe9e9;
+  --info-bg:#eef0f3; --btn:#15181c; --btn-ink:#fff; --focus:#3b6fd8;
+  --r:10px; --r-s:6px; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0f1114; --surface:#171a1e; --surface-2:#1e2227; --ink:#e9ecef; --ink-2:#a3abb5; --ink-3:#77808b;
+  --line:#2a2f35; --line-2:#3a4048;
+  --good:#4cc372; --good-bg:#15301f; --warn:#f0a447; --warn-bg:#3a2a12; --bad:#ff6b6b; --bad-bg:#3d1a1a;
+  --info-bg:#22262c; --btn:#e9ecef; --btn-ink:#0f1114;
+}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:400 14px/1.45 var(--sans)}
+b,strong,h1,h2,h3,th{font-weight:600}
+h1{font-size:17px;margin:0} h2{font-size:15px;margin:0 0 10px} h3{font-size:13px;margin:0 0 8px;color:var(--ink-2)}
+a{color:inherit}
+button,input,select,textarea{font:inherit;color:inherit}
+.mono{font-family:var(--mono);font-size:12.5px}
+.muted{color:var(--ink-2)} .faint{color:var(--ink-3)}
+.top{position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;padding:10px 16px;flex-wrap:wrap}
+.top .sp{flex:1}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:12.5px;color:var(--ink-2);white-space:nowrap}
+.tabs{display:flex;gap:2px;padding:0 12px;background:var(--surface);border-bottom:1px solid var(--line);overflow-x:auto;position:sticky;top:53px;z-index:19}
+.tabs button{border:0;background:none;padding:11px 12px;cursor:pointer;color:var(--ink-2);border-bottom:2px solid transparent;white-space:nowrap}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink);font-weight:600}
+main{padding:16px;max-width:1400px;margin:0 auto}
+section[data-view]{display:none} section[data-view].on{display:block}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.grid{display:grid;gap:12px}
+.g4{grid-template-columns:repeat(4,minmax(0,1fr))} .g3{grid-template-columns:repeat(3,minmax(0,1fr))} .g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (max-width:900px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.g3,.g2{grid-template-columns:1fr}}
+.stack>*+*{margin-top:12px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row .sp{flex:1}
+.tile{padding:12px 14px}
+.tile .n{font-size:26px;font-weight:600;line-height:1.1}
+.tile .l{color:var(--ink-2);font-size:12.5px}
+.tile.bad .n{color:var(--bad)} .tile.warn .n{color:var(--warn)} .tile.good .n{color:var(--good)}
+.btn{border:1px solid var(--line-2);background:var(--surface);border-radius:var(--r-s);padding:6px 11px;cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--surface-2)}
+.btn.pri{background:var(--btn);color:var(--btn-ink);border-color:var(--btn)}
+.btn.pri:hover{opacity:.9}
+.btn.danger{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 45%,var(--line-2))}
+.btn.sm{padding:3px 8px;font-size:12.5px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+input[type=text],input[type=password],input[type=number],input[type=url],select,textarea{border:1px solid var(--line-2);background:var(--surface);border-radius:var(--r-s);padding:6px 8px;min-width:0}
+textarea{width:100%;font-family:var(--mono);font-size:12.5px}
+:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.seg{display:inline-flex;border:1px solid var(--line-2);border-radius:var(--r-s);overflow:hidden}
+.seg button{border:0;background:var(--surface);padding:5px 10px;cursor:pointer;color:var(--ink-2)}
+.seg button+button{border-left:1px solid var(--line-2)}
+.seg button[aria-pressed=true]{background:var(--btn);color:var(--btn-ink)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:var(--ink-3);flex:none}
+.dot.good{background:var(--good)} .dot.warn{background:var(--warn)} .dot.bad{background:var(--bad)}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:12px;white-space:nowrap;background:var(--info-bg);color:var(--ink-2)}
+.chip.good{background:var(--good-bg);color:var(--good)} .chip.warn{background:var(--warn-bg);color:var(--warn)} .chip.bad{background:var(--bad-bg);color:var(--bad)}
+.tbl-wrap{overflow:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
+table{border-collapse:separate;border-spacing:0;width:100%}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle;white-space:nowrap}
+th{position:sticky;top:0;background:var(--surface-2);font-size:12.5px;color:var(--ink-2);z-index:2}
+tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:var(--surface-2)}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.link{cursor:pointer;text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px}
+.fwbar{display:flex;height:14px;border-radius:4px;overflow:hidden;background:var(--surface-2)}
+.fwbar span{display:block;height:100%}
+.fwbar .good{background:var(--good)} .fwbar .warn{background:var(--warn)} .fwbar .bad{background:var(--bad)} .fwbar .info{background:var(--ink-3)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--ink-2);margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.queue{list-style:none;margin:0;padding:0}
+.queue li{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}
+.queue li:last-child{border-bottom:0}
+.queue .body{flex:1;min-width:0}
+.queue .t{font-weight:600}
+.queue .d{color:var(--ink-2);font-size:13px}
+.queue .dot{margin-top:6px}
+.empty{padding:22px;text-align:center;color:var(--ink-3)}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:5px 14px;font-size:13.5px}
+.kv dt{color:var(--ink-2)} .kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.bars{display:inline-flex;gap:2px;align-items:flex-end;height:14px;vertical-align:-2px;margin-left:6px}
+.bars i{width:4px;background:var(--line-2);border-radius:1px}
+.bars i.on{background:var(--ink)}
+.bars.good i.on{background:var(--good)} .bars.warn i.on{background:var(--warn)} .bars.bad i.on{background:var(--bad)}
+.chart{position:relative;width:100%;min-height:260px}
+.chart svg{display:block;width:100%;height:260px}
+.chart .tip{position:absolute;pointer-events:none;background:var(--surface);border:1px solid var(--line-2);border-radius:6px;padding:6px 8px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.12);display:none;white-space:nowrap;z-index:3}
+.axis text{fill:var(--ink-3);font-size:11px} .axis line{stroke:var(--line)}
+.s-a{stroke:var(--ink);fill:none;stroke-width:1.8} .s-b{stroke:var(--ink-3);fill:none;stroke-width:1.6;stroke-dasharray:5 4}
+.ref-warn{stroke:var(--warn);stroke-dasharray:3 4} .ref-bad{stroke:var(--bad);stroke-dasharray:3 4}
+/* matrix */
+.mx th:first-child,.mx td:first-child{position:sticky;left:0;background:var(--surface);z-index:1}
+.mx th:first-child{z-index:3;background:var(--surface-2)}
+.mx td.c-bad{background:var(--bad-bg);color:var(--bad)} .mx td.c-warn{background:var(--warn-bg);color:var(--warn)}
+.mx td.sel-on{box-shadow:inset 3px 0 0 var(--ink)}
+.mx td small{display:block;font-size:11px;opacity:.85}
+.mx-wrap{max-height:calc(100vh - 240px)}
+/* bring-up */
+.term{background:#0d0f12;color:#d7dde4;font-family:var(--mono);font-size:12.5px;line-height:1.4;height:420px;overflow:auto;padding:10px;border-radius:var(--r-s);white-space:pre-wrap;word-break:break-all}
+.term .ts{color:#6c7682} .term .sys{color:#8ab4f8} .term .tx{color:#c3e88d} .term .p{color:#4cc372} .term .f{color:#ff6b6b} .term .w{color:#f0a447}
+.progress{height:6px;background:var(--surface-2);border-radius:3px;overflow:hidden}
+.progress span{display:block;height:100%;width:0;background:var(--ink);transition:width .2s}
+.checks{list-style:none;padding:0;margin:0}
+.checks li{display:flex;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.checks li:last-child{border-bottom:0}
+.checks .nm{flex:1} .checks .dt{color:var(--ink-2);font-size:12.5px;max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.verdict{font-size:20px;font-weight:600}
+.verdict.good{color:var(--good)} .verdict.bad{color:var(--bad)} .verdict.warn{color:var(--warn)}
+.banner{padding:10px 12px;border-radius:var(--r-s);background:var(--warn-bg);color:var(--warn);margin-bottom:12px}
+.banner.info{background:var(--info-bg);color:var(--ink-2)}
+/* modal + toast */
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.4);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
+.modal-bg.on{display:flex}
+.modal{background:var(--surface);border-radius:12px;max-width:520px;width:100%;padding:18px;border:1px solid var(--line);max-height:90vh;overflow:auto}
+.modal .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.modal ul{padding-left:18px;margin:8px 0}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--btn);color:var(--btn-ink);padding:9px 14px;border-radius:8px;display:none;z-index:60;max-width:90vw}
+.toast.on{display:block}
+label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
+.field{display:grid;gap:4px} .field>span{font-size:12.5px;color:var(--ink-2)}
+.bulk{position:sticky;bottom:12px;margin-top:12px;display:none}
+.bulk.on{display:flex}
+.hide-sm{} @media (max-width:700px){.hide-sm{display:none}}
+.bu-grid{grid-template-columns:minmax(0,460px) minmax(0,1fr);align-items:start}
+@media (max-width:1050px){.bu-grid{grid-template-columns:1fr}}
+.conn{padding:10px 14px}
+.step-h{display:flex;align-items:center;gap:10px;cursor:pointer;user-select:none}
+.step-h h2{margin:0;font-size:14.5px}
+.step .step-b{display:none;margin-top:12px}
+.step.open .step-b{display:block}
+.step.open{border-color:var(--ink-3)}
+.sn{width:22px;height:22px;border-radius:50%;background:var(--surface-2);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;flex:none}
+.step.done .sn{background:var(--good);color:#fff}
+.prompt{position:sticky;top:100px;z-index:15;border-color:var(--warn);background:var(--warn-bg)}
+.checks li.cur{background:var(--surface-2)}
+.small{font-size:12.5px}
+.term .q{color:#f0c674}
+.term-card{min-width:0;position:sticky;top:100px}
+.term-card .term{height:calc(100vh - 290px);min-height:360px}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Fleet console</h1><span class="muted hide-sm">Weatherstation Pro</span>
+  <span class="sp"></span>
+  <span class="pill" id="srcPill"><span class="dot" id="srcDot"></span><span id="srcText">Loading…</span></span>
+  <button class="btn sm" id="refreshBtn" title="Reload data">Refresh</button>
+</header>
+<nav class="tabs" role="tablist">
+  <button role="tab" data-tab="console" aria-selected="true">Console</button>
+  <button role="tab" data-tab="unit">Unit</button>
+  <button role="tab" data-tab="matrix">Settings</button>
+  <button role="tab" data-tab="bringup">Bring-up</button>
+  <button role="tab" data-tab="setup">Setup</button>
+</nav>
+<main>
+
+<!-- ============ CONSOLE ============ -->
+<section data-view="console" class="on stack">
+  <div class="grid g4" id="tiles"></div>
+  <div class="card">
+    <div class="row"><h2 style="margin:0">Firmware rollout</h2><span class="muted" id="latestTxt"></span><span class="sp"></span>
+      <button class="btn pri" id="batchUpdBtn">Update eligible</button></div>
+    <div class="fwbar" id="fwbar" style="margin-top:10px"></div>
+    <div class="legend" id="fwlegend"></div>
+  </div>
+  <div class="grid g2" style="grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)">
+    <div class="card"><h2>Service queue</h2><ul class="queue" id="queue"></ul></div>
+    <div class="card"><div class="row"><h2 style="margin:0">Recent commands</h2><span class="sp"></span><button class="btn sm" id="clrLog">Clear</button></div><ul class="queue" id="cmdlog" style="margin-top:6px"></ul></div>
+  </div>
+  <div class="card">
+    <div class="row" style="margin-bottom:10px">
+      <h2 style="margin:0">Units</h2>
+      <div class="seg" id="unitFilter">
+        <button data-f="all" aria-pressed="true">All</button><button data-f="attn" aria-pressed="false">Needs attention</button>
+        <button data-f="behind" aria-pressed="false">Behind</button><button data-f="deployed" aria-pressed="false">Deployed</button><button data-f="bench" aria-pressed="false">Bench</button>
+      </div>
+      <span class="sp"></span>
+      <input type="text" id="unitSearch" placeholder="Search name or id" style="width:200px">
+    </div>
+    <div class="tbl-wrap"><table id="unitTbl"></table></div>
+    <div class="card bulk row" id="bulkBar"><b id="bulkN"></b><span class="sp"></span>
+      <button class="btn sm" data-bulk="status">Request status</button>
+      <button class="btn sm" data-bulk="update">Update firmware</button>
+      <button class="btn sm" data-bulk="creds">Push WiFi creds</button>
+      <button class="btn sm" data-bulk="clear">Clear</button></div>
+  </div>
+</section>
+
+<!-- ============ UNIT ============ -->
+<section data-view="unit" class="stack">
+  <div class="row">
+    <button class="btn sm" id="uPrev" aria-label="Previous unit">←</button>
+    <select id="uPick"></select>
+    <button class="btn sm" id="uNext" aria-label="Next unit">→</button>
+    <span class="sp"></span><span id="uChips" class="row"></span>
+  </div>
+  <div class="card"><div class="row"><div><h1 id="uTitle"></h1><div class="muted mono" id="uSub"></div></div></div></div>
+  <div class="card">
+    <h2>Actions</h2>
+    <div class="row" id="uActions"></div>
+    <div class="faint" style="margin-top:8px;font-size:12.5px" id="uActNote"></div>
+  </div>
+  <div class="grid g2">
+    <div class="card"><h2>Connectivity</h2><dl class="kv" id="uConn"></dl></div>
+    <div class="card"><h2>Diagnostics</h2><dl class="kv" id="uDiag"></dl></div>
+  </div>
+  <div class="card">
+    <div class="row" style="margin-bottom:8px">
+      <h2 style="margin:0">History</h2><span class="sp"></span>
+      <div class="seg" id="hParam"></div>
+    </div>
+    <div class="row" style="margin-bottom:6px">
+      <div class="seg" id="hRange"><button data-r="1" aria-pressed="false">24 h</button><button data-r="7" aria-pressed="true">7 d</button><button data-r="30" aria-pressed="false">30 d</button></div>
+      <span class="muted">Compare with</span><select id="hCmp"><option value="">— none —</option></select>
+      <span class="sp"></span><span class="faint" id="hSrc" style="font-size:12.5px"></span>
+    </div>
+    <div class="chart" id="hChart"></div>
+    <div class="legend" id="hLegend"></div>
+  </div>
+  <div class="card"><h2>Recent status events</h2><div class="tbl-wrap" style="border:0"><table id="uEvents"></table></div></div>
+</section>
+
+<!-- ============ MATRIX ============ -->
+<section data-view="matrix" class="stack">
+  <div class="card row">
+    <span class="muted">Units as</span>
+    <div class="seg" id="mxOrient"><button data-o="rows" aria-pressed="true">Rows</button><button data-o="cols" aria-pressed="false">Columns</button></div>
+    <label class="inline"><input type="checkbox" id="mxDiff"> Differences only</label>
+    <label class="inline"><input type="checkbox" id="mxDev"> Include dormant / dev</label>
+    <input type="text" id="mxSearch" placeholder="Filter units" style="width:160px">
+    <span class="sp"></span>
+    <button class="btn sm" id="mxSelBehind">Select behind firmware</button>
+    <button class="btn sm pri" id="mxUpd" disabled>Update selected</button>
+  </div>
+  <div class="legend" style="margin:0"><span><i style="background:var(--bad)"></i>Behind latest firmware</span><span><i style="background:var(--warn)"></i>Differs from fleet norm, or unit hasn't applied it yet</span><span>Per-site fields (deployment, sensor, chemistry, offset, WiFi) are never flagged</span></div>
+  <div class="tbl-wrap mx-wrap"><table class="mx" id="mxTbl"></table></div>
+</section>
+
+<!-- ============ BRING-UP ============ -->
+<section data-view="bringup" class="stack">
+  <div id="serialBanner"></div>
+  <div class="card row conn">
+    <b id="wzUnit">New unit</b><span class="faint mono" id="wzFw"></span>
+    <span class="sp"></span>
+    <span class="muted" id="sState">Not connected</span>
+    <select id="sBaud" title="Console baud"><option>115200</option><option>230400</option><option>460800</option><option>921600</option></select>
+    <label class="inline" title="Reconnect by itself when the unit reboots"><input type="checkbox" id="sAuto" checked> Auto-reconnect</label>
+    <button class="btn pri" id="sConnect">Connect USB</button>
+    <button class="btn" id="sReset" disabled title="Pulse RTS to reset the board">Reset</button>
+  </div>
+  <div class="prompt card" id="tPrompt" hidden></div>
+  <div class="grid bu-grid">
+    <div class="stack" id="wz">
+      <div class="card step" data-step="flashTest">
+        <div class="step-h"><span class="sn">1</span><h2>Flash the bring-up test</h2><span class="sp"></span><span class="chip" data-st></span></div>
+        <div class="step-b stack">
+          <div class="row"><select id="fwTestSel" class="mono" style="flex:1"></select><button class="btn sm" data-pick="fTest">Use a file…</button><input type="file" id="fTest" accept=".bin,.gz" hidden></div>
+          <div class="row"><button class="btn pri" id="flashTest">Flash bring-up test</button>
+            <label class="inline"><input type="checkbox" id="fErase"> Erase everything first</label><span class="sp"></span>
+            <button class="btn sm" data-skip="flashTest">Already on it, skip</button></div>
+          <div class="progress"><span id="fProgTest"></span></div>
+          <div class="faint small" id="fStateTest">Downloads the image from GitHub Releases and writes it at 0x0. Erase wipes saved settings and the station's sensor type. Use it only on a brand-new or re-provisioned board.</div>
+        </div>
+      </div>
+      <div class="card step" data-step="runTest">
+        <div class="step-h"><span class="sn">2</span><h2>Run the bring-up tests</h2><span class="sp"></span><span class="verdict" id="tVerdict"></span><span class="chip" data-st></span></div>
+        <div class="step-b stack">
+          <div class="row"><button class="btn pri" id="tStart" disabled>Start all 21 tests</button>
+            <label class="inline"><input type="checkbox" id="tAuto" checked> Go straight to the next test</label><span class="sp"></span>
+            <button class="btn sm" id="tAnyway" hidden>Continue anyway</button></div>
+          <div class="faint small">Run on battery with a data-only USB cable. The unit asks questions as it goes (they pop up above). Two tests reboot it, and the console reconnects by itself.</div>
+          <ul class="checks" id="tChecks"></ul>
+          <dl class="kv" id="tRec"></dl>
+        </div>
+      </div>
+      <div class="card step" data-step="flashProd">
+        <div class="step-h"><span class="sn">3</span><h2>Flash production firmware</h2><span class="sp"></span><span class="chip" data-st></span></div>
+        <div class="step-b stack">
+          <div class="row"><select id="fwProdSel" class="mono" style="flex:1"></select><button class="btn sm" data-pick="fProd">Use a file…</button><input type="file" id="fProd" accept=".bin,.gz" hidden></div>
+          <div class="row"><button class="btn pri" id="flashProd">Flash production</button><span class="sp"></span><button class="btn sm" data-skip="flashProd">Skip</button></div>
+          <div class="progress"><span id="fProgProd"></span></div>
+          <div class="faint small" id="fStateProd">Keeps the unit's saved settings. After the reset the console checks the boot banner shows the right version.</div>
+        </div>
+      </div>
+      <div class="card step" data-step="config">
+        <div class="step-h"><span class="sn">4</span><h2>Configure on the bench</h2><span class="sp"></span><span class="chip" data-st></span></div>
+        <div class="step-b stack">
+          <div class="grid g2">
+            <label class="field"><span>Wind sensor</span><select id="cfSensor"><option value="">Keep (set by the test)</option><option value="windsonic">WindSonic</option><option value="ulp">Calypso ULP</option><option value="auto">Auto-detect</option></select></label>
+            <label class="field"><span>Battery</span><select id="cfChem"><option value="">Keep</option><option value="1">LiFePO4</option><option value="0">Li-ion</option></select></label>
+            <label class="field"><span>Backhaul</span><select id="cfBackhaul"><option value="">Keep</option><option value="cellular">Cellular</option><option value="auto">Auto (WiFi, fall back to cellular)</option><option value="wifi">WiFi</option></select></label>
+            <label class="field"><span>Direction offset (°)</span><input type="number" id="cfDir" min="-359" max="359" placeholder="Keep"></label>
+            <label class="field"><span>Site WiFi network</span><input type="text" id="cfSsid" maxlength="32" placeholder="Optional"></label>
+            <label class="field"><span>WiFi password</span><input type="password" id="cfPw" maxlength="63" autocomplete="off"></label>
+          </div>
+          <label class="inline"><input type="checkbox" id="cfForce" checked> Make sure force mode is off (<span class="mono">force=0</span>)</label>
+          <div class="row"><button class="btn pri" id="cfSend" disabled>Send to unit over USB</button><span class="sp"></span><button class="btn sm" data-skip="config">Nothing to change, skip</button></div>
+          <ul class="checks" id="cfResults"></ul>
+          <div class="faint small">Sent as plain commands on the production USB line (day mode, USB attached). Each one is confirmed by the unit's <span class="mono">[CMD] Received</span> echo. The sensor change goes last because it restarts the unit.</div>
+        </div>
+      </div>
+      <div class="card step" data-step="cloud">
+        <div class="step-h"><span class="sn">5</span><h2>Check it reports to the cloud</h2><span class="sp"></span><span class="chip" data-st></span></div>
+        <div class="step-b stack">
+          <ul class="checks" id="clChecks"></ul>
+          <div class="row"><button class="btn" id="clStatus" disabled>Ask the unit to report now</button><button class="btn" id="clCheck">Check again</button><span class="sp"></span><span class="faint small" id="clState"></span><button class="btn sm" data-skip="cloud">Skip</button></div>
+        </div>
+      </div>
+      <div class="card step" data-step="finish">
+        <div class="step-h"><span class="sn">6</span><h2>Name it and sign off</h2><span class="sp"></span><span class="chip" data-st></span></div>
+        <div class="step-b stack">
+          <dl class="kv" id="tIdent"></dl>
+          <div class="row"><input type="text" id="rLabel" placeholder="Friendly name, e.g. Norbert" style="flex:1">
+            <select id="rDeploy"><option>On bench</option><option>Local deployment</option><option>Remote deployment</option><option>Prototype / Dev</option></select></div>
+          <div class="row">
+            <button class="btn pri" id="rFinish" disabled>Save name &amp; log the record</button>
+            <button class="btn" id="rReport">Download report</button>
+            <button class="btn" id="rOpen" disabled>Open in fleet</button>
+            <span class="sp"></span><button class="btn" id="rNext">Start the next unit</button>
+          </div>
+          <div class="faint small" id="rState"></div>
+        </div>
+      </div>
+    </div>
+    <div class="card term-card">
+      <div class="row" style="margin-bottom:8px">
+        <h2 style="margin:0">Serial console</h2><span class="sp"></span>
+        <input type="text" id="tmFilter" placeholder="Filter lines" style="width:140px">
+        <label class="inline"><input type="checkbox" id="tmTs" checked> Time</label>
+        <label class="inline"><input type="checkbox" id="tmAuto" checked> Follow</label>
+        <button class="btn sm" id="tmClear">Clear</button>
+        <button class="btn sm" id="tmSave">Save log</button>
+      </div>
+      <div class="term" id="term" role="log" aria-live="off"></div>
+      <div class="row" style="margin-top:8px">
+        <input type="text" id="tmIn" class="mono" placeholder="Type a command, Enter to send (↑/↓ history)" style="flex:1" disabled>
+        <select id="tmEol" title="Line ending"><option value="\r\n">CR+LF</option><option value="\n">LF</option><option value="\r">CR</option><option value="">None</option></select>
+        <button class="btn" id="tmSend" disabled>Send</button>
+      </div>
+      <div class="row" style="margin-top:8px" id="tmQuick"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SETUP ============ -->
+<section data-view="setup" class="stack">
+  <div class="grid g2">
+    <div class="card stack">
+      <h2>Live data</h2>
+      <div class="muted" style="font-size:13px">Paste the web-app URL of your Apps Script deployment (the one with <span class="mono">doGet</span>) and the <span class="mono">DASH_TOKEN</span> you set as a script property. Add <span class="mono">Dashboard_Endpoint.gs</span> first; its header has the 3-minute install.</div>
+      <label class="field"><span>Apps Script web-app URL</span><input type="url" id="cEndpoint" placeholder="https://script.google.com/macros/s/…/exec"></label>
+      <label class="field"><span>Dashboard token</span><input type="password" id="cToken" autocomplete="off"></label>
+      <label class="field"><span>Auto-refresh (minutes, 0 = off)</span><input type="number" id="cRefresh" min="0" max="60" style="width:90px"></label>
+      <div class="row"><button class="btn pri" id="cTest">Save &amp; test</button><span id="cTestOut" class="muted"></span></div>
+    </div>
+    <div class="card stack">
+      <h2>Commands</h2>
+      <div class="row"><span class="muted">Send through</span>
+        <div class="seg" id="cRoute"><button data-v="script" aria-pressed="true">Apps Script (recommended)</button><button data-v="aio" aria-pressed="false">Adafruit IO direct</button></div></div>
+      <div class="muted" style="font-size:13px">Apps Script keeps the Adafruit IO key server-side and only lets whitelisted commands through. "Direct" sends from this browser with a key you enter below, kept only in this browser.</div>
+      <div class="grid g2">
+        <label class="field"><span>AIO user</span><input type="text" id="cAioUser"></label>
+        <label class="field"><span>Command feed key</span><input type="text" id="cFeed"></label>
+      </div>
+      <label class="field"><span>AIO key (direct mode only)</span><input type="password" id="cAioKey" autocomplete="off"></label>
+    </div>
+    <div class="card stack">
+      <h2>Firmware</h2>
+      <div class="grid g2">
+        <label class="field"><span>Latest firmware</span><input type="text" id="cLatest" class="mono"></label>
+        <label class="field"><span>Oldest firmware that can update over WiFi</span><input type="text" id="cWifiMin" class="mono"></label>
+      </div>
+      <label class="inline"><input type="checkbox" id="cAutoLatest"> Check GitHub releases for the latest version on load</label>
+      <label class="field"><span>OTA URL pattern (<span class="mono">{v}</span> = version)</span><input type="text" id="cOtaPat" class="mono"></label>
+    </div>
+    <div class="card stack">
+      <h2>Bring-up</h2>
+      <div class="grid g2">
+        <label class="field"><span>Flash baud</span><select id="cFlashBaud"><option>921600</option><option>460800</option><option>230400</option><option>115200</option></select></label>
+        <label class="field"><span>Your name (on commissioning records)</span><input type="text" id="cTester"></label>
+      </div>
+      <label class="field"><span>Quick serial commands (comma separated)</span><input type="text" id="cQuick" class="mono"></label>
+      <label class="field"><span>esptool-js module URL</span><input type="url" id="cEsptool" class="mono"></label>
+      <div class="row"><button class="btn pri" id="cSave2">Save</button><button class="btn" id="cReset">Reset to defaults</button><button class="btn danger" id="cForget">Forget saved keys</button></div>
+    </div>
+  </div>
+  <div class="card stack">
+    <h2>Set up another device</h2>
+    <div class="muted" style="font-size:13px">Opens this console already connected. Send it to yourself and open it on your phone or another computer. It contains your token, so don't post it anywhere public.</div>
+    <div class="row"><button class="btn" id="cLink">Copy setup link</button><span class="muted" id="cLinkOut"></span></div>
+  </div>
+</section>
+</main>
+
+<div class="modal-bg" id="modalBg"><div class="modal" role="dialog" aria-modal="true" id="modal"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+/* =====================================================================
+   Snapshot of the fleet sheet (2026-12-01 16:36 NZT). Used until the
+   live Apps Script endpoint is connected in Setup. Secrets excluded.
+   ===================================================================== */
+const SNAPSHOT = (() => {
+  const SH = ['Station','Label','Deployment Status','Lat','Lon','Chem','Force','PSM','Day (s)','Night (s)','Host','Port','User','APN','T-Wind','T-Stat','T-Cmd','Sync','FW','Batt V','Batt %','Mode','RSRP','Reboots','Tx-fails','Last Seen','rep Chem','rep Force','rep PSM','rep Day','rep Night','rep APN','ICCID','Sensor','Dir Offset (°)','WiFi SSID','Update Result'];
+  const base = {'Lat':'-36.7732','Lon':'175.0274','Chem':'1','Force':'0','PSM':'0','Day (s)':'60','Night (s)':'300','Host':'io.adafruit.com','Port':'1883','User':'Leap_Innovation','APN':'m2m','T-Wind':'Leap_Innovation/feeds/wind','T-Stat':'Leap_Innovation/feeds/burns-rock-status','T-Cmd':'Leap_Innovation/feeds/burns-rock-cmd','Sync':'in sync','Mode':'DAY','Deployment Status':'On bench'};
+  const U = (st,label,fw,bv,bp,rsrp,rb,txf,seen,x={}) => Object.assign({}, base, {Station:st,Label:label,FW:fw,'Batt V':bv,'Batt %':bp,RSRP:rsrp,Reboots:rb,'Tx-fails':txf,'Last Seen':seen}, x);
+  const units = [
+    U('st-e3820c','Burns Rock','V4.9.10','4.077','86.3','-74','87','8','2026-12-01 05:29',{'Deployment Status':'Remote deployment',Lat:'-36.773165',Lon:'175.027372',Chem:'0',APN:'M2M'}),
+    U('st-53a074','Bench tester - Ben','V4.10.13','-1','-1','-118','2','0','2026-08-27 12:50',{'Deployment Status':'Prototype / Dev'}),
+    U('st-e16b78','Moke','V7.0.1','3.315','','-95','3','0','2026-12-01 14:38',{'Deployment Status':'Local deployment',Sensor:'windsonic','Update Result':'installing V7.0.1 - probation after reboot'}),
+    U('st-dbb54c','Katia - Fiji','V7.0.1','3.343','','-107','3','0','2026-12-01 13:46',{Lat:'-18.115471',Lon:'178.46785',Sensor:'ulp','Update Result':'installing V7.0.1 - probation after reboot'}),
+    U('st-e239fc','Trudy','V6.0.10','3.325','97.2','-87','2','0','2026-12-01 05:27',{ICCID:'8964050087230807823',Sensor:'windsonic'}),
+    U('st-dccc8c','V1.1 Barry build 1','V4.10.21++','3.202','50.4','-88','4','0','2026-11-06 12:12'),
+    U('st-6fe514','Katrina','V6.0.10','3.282','-1','-84','7','0','2026-12-01 05:27',{Sensor:'windsonic'}),
+    U('st-e23864','Gonzales','V7.0.0','3.371','','-86','2','0','2026-12-01 15:46',{Sensor:'windsonic','Update Result':'ok V7.0.0 (kept on site)'}),
+    U('st-e1d77c','Norbert','V6.0.10','3.328','95.5','-87','3','0','2026-12-01 05:26',{ICCID:'8964050087230286259',Sensor:'windsonic'}),
+    U('st-e23888','Marie','V6.0.10','3.325','97.2','-87','1','1','2026-12-01 05:27',{Sensor:'windsonic'}),
+    U('st-e16bc0','Rachel','V6.0.10','3.265','-1','-87','6','0','2026-12-01 05:28',{Sensor:'windsonic'}),
+    U('st-e23a0c','Dolly','V6.0.10','3.325','97.1','-75','2','0','2026-12-01 05:27',{ICCID:'8964050087230286267',Sensor:'windsonic'}),
+    U('st-e1ea44','Polo','V7.0.0','3.313','100','-81','3','0','2026-12-01 16:10',{ICCID:'8964050087230286317',Sensor:'windsonic','Update Result':"wifiget: could not join 'BazTP2.4G'"}),
+    U('st-e28a2c','Lolo','V6.0.10','3.31','-1','-86','3','0','2026-11-27 12:55',{Sensor:'ulp'})
+  ].map(o => { ['Chem','Force','PSM','APN'].forEach(k => o['rep '+k] = o[k]); o['rep Day']=o['Day (s)']; o['rep Night']=o['Night (s)']; return SH.map(h => o[h] ?? ''); });
+
+  const STH = ['Timestamp','Station','Temp °C','Batt V','Batt %','Mode','Charging','Fault','RSRP','Reboots','FW','Wake','Uptime s','Sun °','Tx fails','Tx fail total','RSRQ','Band','Reset','CINR','Peak chg mA','Peak load mA','IMEI','Event','Normal?','Sensor','Crumb','Chem','ECO on V','Surv on V'];
+  const S = (...a) => { const c = a.length < 30 ? ['LiFePO4','3.15','3.05'] : []; return a.concat(c); };
+  const N='✓ normal', X='✓ expected', R='Routine day status', B='Boot / power-on';
+  const status = [
+    S('2026-12-01 16:10:45','st-e1ea44','19.8','3.313','100','DAY','no','ok','-81','3','V7.0.0','','4511','48.1','0','0','-11','0','SW','3','0','324','16169007011567',R,N,'windsonic',''),
+    S('2026-12-01 15:46:46','st-e23864','20.9','3.371','','DAY','yes','ok','-86','2','V7.0.0','','889','52.9','0','0','-13','0','SW','2','566','290','16169007014397',R,N,'windsonic',''),
+    S('2026-12-01 15:31:37','st-e23864','','3.363','','DAY','','','-85','2','V7.0.0','boot event','','','','','-11','0','SW','4','','','',B,X,'','none'),
+    S('2026-12-01 15:24:09','st-e1ea44','23','3.309','100','DAY','no','ok','-81','3','V7.0.0','','1618','57.5','0','0','-14','0','SW','1','0','315','16169007011567',R,N,'windsonic',''),
+    S('2026-12-01 15:01:08','st-e1ea44','23','3.307','100','DAY','no','ok','-81','3','V7.0.0','','312','61.5','0','0','-12','0','SW','1','0','330','16169007011567',R,N,'windsonic',''),
+    S('2026-12-01 14:58:05','st-e1ea44','22.9','3.319','100','DAY','no','ok','-84','3','V7.0.0','boot','22','62.4','0','0','-11','0','SW','2','0','0','16169007011567',B,X,'windsonic',''),
+    S('2026-12-01 14:38:57','st-e16b78','26.3','3.315','','DAY','no','ok','','3','V7.0.1','boot','12','65.6','0','0','','-1','SW','','0','0','',B,X,'windsonic',''),
+    S('2026-12-01 14:26:41','st-e16b78','25.9','3.312','','DAY','no','ok','-95','1','V7.0.0','','2387','67.6','0','0','-10','0','POWERON','5','0','558','16169007001857',B,X,'windsonic',''),
+    S('2026-12-01 14:15:49','st-e16b78','25.9','3.286','','DAY','no','ok','-97','1','V7.0.0','','1770','69.2','0','0','-13','0','POWERON','-1','0','307','16169007001857',B,X,'windsonic',''),
+    S('2026-12-01 14:06:48','st-e16b78','25.8','3.302','','DAY','no','ok','-96','1','V7.0.0','','1230','70.5','0','0','-12','0','POWERON','3','0','378','16169007001857',B,X,'windsonic',''),
+    S('2026-12-01 13:46:44','st-dbb54c','','3.343','','DAY','','','','3','V7.0.1','boot event','','','','','','-1','SW','','','','',B,X,'','pub_wind'),
+    S('2026-12-01 13:25:47','st-dbb54c','29.2','3.294','','DAY','no','ok','','2','V7.0.0','boot','13','82.3','0','0','','-1','SW','','0','0','',B,X,'ulp',''),
+    S('2026-12-01 11:49:47','st-e16b78','23.2','3.329','','DAY','no','ok','-96','3','V6.0.10','boot','16','67.1','0','0','-13','0','POWERON','10','0','0','16169007001857',B,X,'windsonic',''),
+    S('2026-12-01 11:42:41','st-dbb54c','29.3','3.304','','DAY','no','ok','','1','V6.0.16','','353','72.6','0','0','','-1','UNKNOWN','','0','146','','Routine day status (weak link)','⚠ weak signal','ulp',''),
+    S('2026-12-01 05:29:12','st-e3820c','','4.077','86.3','DAY','no','ok','-74','87','V4.9.10','','20','-5.8','0','8','-9','28','','','','','',R,N,'','','Li-ion','3.6','3.3'),
+    S('2026-12-01 05:28:44','st-e23864','18.4','3.33','-1','DAY','no','ok','-82','1','V6.0.10','','15','-5.8','0','0','-11','0','DEEPSLEEP','5','0','180','16169007014397',R,N,'windsonic',''),
+    S('2026-12-01 05:28:13','st-e16bc0','19','3.265','-1','DAY','no','ok','-87','6','V6.0.10','','14','-5.8','0','0','-10','0','DEEPSLEEP','7','0','181','16169007001766',R,N,'windsonic',''),
+    S('2026-12-01 05:28:02','st-e23a0c','18.3','3.325','97.1','DAY','no','ok','-75','2','V6.0.10','','14','-5.8','0','0','-9','0','DEEPSLEEP','13','0','164','16169007014512',R,N,'windsonic',''),
+    S('2026-12-01 05:27:50','st-6fe514','18.5','3.282','-1','DAY','no','ok','-84','7','V6.0.10','','14','-5.8','0','0','-9','0','DEEPSLEEP','10','0','180','16169006971225',R,N,'windsonic',''),
+    S('2026-12-01 05:27:37','st-e239fc','18.5','3.325','97.2','DAY','no','ok','-87','2','V6.0.10','','14','-5.8','0','0','-10','0','DEEPSLEEP','4','0','402','16169006999051',R,N,'windsonic',''),
+    S('2026-12-01 05:27:24','st-e23888','18.2','3.325','97.2','DAY','no','ok','-87','1','V6.0.10','','15','-5.9','0','1','-11','0','DEEPSLEEP','3','0','172','16169007000719',R,N,'windsonic',''),
+    S('2026-12-01 05:27:05','st-e1ea44','18.6','3.327','100','DAY','no','ok','-84','2','V6.0.10','','14','-5.9','0','0','-10','0','DEEPSLEEP','15','0','166','16169007011567',R,N,'windsonic',''),
+    S('2026-12-01 05:26:43','st-e1d77c','18.6','3.328','95.5','DAY','no','ok','-87','3','V6.0.10','','14','-5.9','0','0','-11','0','DEEPSLEEP','3','0','202','16169007017770',R,N,'windsonic',''),
+    S('2026-11-30 20:53:18','st-e16bc0','21.9','3.252','-1','NIGHT','no','ok','-85','6','V6.0.10','','16313','-6','0','0','-13','0','POWERON','0','1130','408','16169007001766',B,X,'windsonic',''),
+    S('2026-11-30 16:21:17','st-e16bc0','26.1','3.273','-1','DAY','no','ok','-91','6','V6.0.10','boot','15','45.9','0','0','-10','0','POWERON','8','0','0','16169007001766',B,X,'windsonic',''),
+    S('2026-11-30 16:17:46','st-e16bc0','24.8','3.231','-1','DAY','no','ok','-89','3','V6.0.10','boot','17','46.7','0','0','-12','0','POWERON','2','0','0','16169007001766',B,X,'windsonic',''),
+    S('2026-11-30 13:11:15','st-e23864','28','3.346','-1','DAY','no','ok','-86','1','V6.0.10','boot','16','74.8','0','0','-10','0','POWERON','6','0','0','16169007014397',B,X,'windsonic',''),
+    S('2026-11-30 13:05:47','st-6fe514','28.6','3.399','-1','DAY','yes','ok','-95','7','V6.0.10','','15','74.8','0','0','-11','0','DEEPSLEEP','8','0','0','16169006971225',R,N,'windsonic',''),
+    S('2026-11-30 13:01:42','st-6fe514','28.4','3.326','-1','DAY','no','ok','-90','7','V6.0.10','survival','51','74.7','0','0','-12','0','DEEPSLEEP','6','0','6','16169006971225','SURVIVAL — critical battery','⚠ critical','windsonic','')
+  ];
+  const fleetNow = [
+    ['st-e28a2c','No data in — last wind over 90 min ago','⚠ No data','4d ago'],
+    ['st-6fe514',R,N,'11h ago'],['st-dbb54c',B,X,'3h ago'],['st-e16b78',B,X,'2h ago'],['st-e16bc0',R,N,'11h ago'],
+    ['st-e1d77c',R,N,'11h ago'],['st-e1ea44',R,N,'22 min ago'],['st-e23864',R,N,'46 min ago'],['st-e23888',R,N,'11h ago'],
+    ['st-e239fc',R,N,'11h ago'],['st-e23a0c',R,N,'11h ago'],['st-e3820c',R,N,'11h ago']
+  ];
+  return { ok:true, generated:'2026-12-01 16:36:05', tz:'Pacific/Auckland',
+    settings:{h:SH,r:units}, status:{h:STH,r:status}, fleetNow:{h:['Station','Event','Normal?','Last seen'],r:fleetNow} };
+})();
+
+/* ===================== config ===================== */
+const DEFAULT_CHECKS = [
+  'Battery / power | batt, vbat, power, charger, charge',
+  'Environment sensor (BME280) | bme, env, temp, pressure, humid',
+  'Wind sensor | wind, sonic, calypso, ulp, anemo',
+  'Modem | modem, sequans, gm02, monarch',
+  'SIM / ICCID | sim, iccid',
+  'Network registration | regist, attach, network, cereg, lte',
+  'Signal quality | rsrp, signal, cinr, rsrq',
+  'Cloud publish (MQTT) | mqtt, publish, adafruit, aio, broker',
+  'Flash / NVS | nvs, flash, partition, storage',
+  'WiFi (optional) | wifi'
+].join('\n');
+const DEFAULTS = {
+  endpoint:'https://script.google.com/macros/s/AKfycbxcySVyh-qi_RS4al9aeRdJeT2cls1fgG8pth3qNMKxij1vaMCwVRwQz6l9is5bHV9R/exec', token:'', refreshMin:2, route:'script', aioUser:'Leap_Innovation', cmdFeed:'burns-rock-cmd', aioKey:'',
+  latestFw:'V7.0.1', wifiOtaMinFw:'V6.0.10', autoLatest:true,
+  otaPattern:'https://github.com/Leap-Innovation/predictwind-firmware-releases/releases/download/{v}/PredictWInd_Weatherstation_Pro_{v}.pws',
+  flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
+  esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
+};
+const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
+const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
+let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
+const saveCfg = () => store.set(CFG_KEY, cfg);
+
+/* ===================== helpers ===================== */
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num = v => { if (v === '' || v == null) return null; const n = Number(String(v).replace(/[^\d.\-]/g,'')); return Number.isFinite(n) ? n : null; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function toast(msg, ms=3200){ const t=$('#toast'); t.textContent=msg; t.classList.add('on'); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove('on'), ms); }
+function verParts(v){ const m = String(v||'').match(/(\d+)\.(\d+)\.(\d+)/); return m ? [+m[1],+m[2],+m[3]] : null; }
+function cmpVer(a,b){ const A=verParts(a), B=verParts(b); if(!A||!B) return 0; for(let i=0;i<3;i++) if(A[i]!==B[i]) return A[i]-B[i]; return 0; }
+let TZ = 'Pacific/Auckland';
+function tzOffsetMin(t, tz){
+  const s = new Date(t).toLocaleString('en-US',{timeZone:tz,hour12:false,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const m = s.match(/(\d+)\/(\d+)\/(\d+),?\s+(\d+):(\d+):(\d+)/); if(!m) return 0;
+  return (Date.UTC(+m[3],+m[1]-1,+m[2],+m[4]%24,+m[5],+m[6]) - t) / 60000;
+}
+function parseTs(s){
+  if (!s) return null; s = String(s).trim();
+  const m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (!m){ const t = Date.parse(s); return isNaN(t) ? null : t; }
+  const g = Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5],+(m[6]||0));
+  return g - tzOffsetMin(g, TZ)*60000;
+}
+let NOW = Date.now();
+function ago(t){ if(t==null) return '—'; const s=(NOW-t)/1000; if(s<90) return 'just now'; if(s<3600) return Math.round(s/60)+' min ago'; if(s<172800) return Math.round(s/3600)+' h ago'; return Math.round(s/86400)+' d ago'; }
+function fmtTime(t){ return t==null ? '—' : new Date(t).toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}); }
+function fmtDur(s){ if(s==null) return '—'; s=+s; if(s<120) return s+' s'; if(s<7200) return Math.round(s/60)+' min'; if(s<172800) return (s/3600).toFixed(1)+' h'; return (s/86400).toFixed(1)+' d'; }
+const otaUrl = v => cfg.otaPattern.replaceAll('{v}', v);
+function tableObjs(t){ if(!t||!t.h) return []; return t.r.map(r => { const o={}; t.h.forEach((h,i)=>o[h]=r[i]??''); return o; }); }
+
+/* ===================== data + model ===================== */
+let DATA = null, SOURCE = 'snapshot', UNITS = [], BY = {}, STATUS_BY = {};
+const HOLD_V = { 'LiFePO4':3.25, 'Li-ion':3.70 }, LOW_V = { 'LiFePO4':3.20, 'Li-ion':3.60 };
+
+function buildUnits(){
+  TZ = DATA.tz || 'Pacific/Auckland';
+  const S = tableObjs(DATA.settings), ST = tableObjs(DATA.status), FN = tableObjs(DATA.fleetNow);
+  const fn = {}; FN.forEach(r => fn[r.Station] = r);
+  STATUS_BY = {};
+  for (const r of ST){ r._t = parseTs(r.Timestamp); (STATUS_BY[r.Station] ||= []).push(r); }
+  Object.values(STATUS_BY).forEach(a => a.sort((x,y)=>(y._t||0)-(x._t||0)));
+  const latest = cfg.latestFw;
+  UNITS = S.filter(r => /^st-/.test(r.Station)).map(s => {
+    const rows = STATUS_BY[s.Station] || [];
+    const full = rows.find(r => r.Wake !== 'boot event' && r['Uptime s'] !== '') || {};
+    const any = rows[0] || {};
+    const crumbRow = rows.find(r => r.Crumb) || {};
+    const f = fn[s.Station] || null;
+    const seenS = parseTs(s['Last Seen']);
+    const lastSeen = Math.max(seenS || 0, any._t || 0) || null;
+    let fw = s.FW || any.FW || '';
+    if (any.FW && cmpVer(any.FW, fw) > 0) fw = any.FW;
+    const chem = full.Chem || (s.Chem === '0' ? 'Li-ion' : s.Chem === '1' ? 'LiFePO4' : '');
+    let battV = num(any['Batt V'] ?? ''); if (battV == null || battV <= 0) battV = num(s['Batt V']); if (battV != null && battV <= 0) battV = null;
+    const u = {
+      id:s.Station, label:s.Label || s.Station, deploy:s['Deployment Status'] || '', s, full, any, fn:f, rows,
+      fw, chem, battV, mode: any.Mode || s.Mode || '',
+      rsrp: num(full.RSRP ?? s.RSRP) ?? num(s.RSRP), rsrq: num(full.RSRQ), cinr: num(full.CINR), band: full.Band,
+      reboots: num(any.Reboots ?? s.Reboots) ?? num(s.Reboots), txf: num(s['Tx-fails']), txfTotal: num(full['Tx fail total']),
+      lastSeen, sensor: s.Sensor || full.Sensor || '', iccid: s.ICCID || '', imei: full.IMEI || '',
+      ssid: s['WiFi SSID'] || '', upd: s['Update Result'] || '', diroff: s['Dir Offset (°)'] || '',
+      charging: full.Charging || '', fault: full.Fault || '', reset: full.Reset || any.Reset || '', crumb: crumbRow.Crumb || '',
+      uptime: num(full['Uptime s']), pchg: num(full['Peak chg mA']), pload: num(full['Peak load mA']), sun: num(full['Sun °']),
+      eco: num(full['ECO on V']), surv: num(full['Surv on V']), svn: full['Modem SVN'] || ''
+    };
+    u.dev = /prototype|dev\b|retired/i.test(u.deploy);
+    u.deployed = /deploy/i.test(u.deploy) && !u.dev;
+    const age = lastSeen ? NOW - lastSeen : Infinity;
+    u.storage = /STORAGE/i.test(u.mode);
+    u.dormant = age > 7*864e5;
+    u.offline = !u.storage && !u.dormant && ((f && /no data/i.test(f['Normal?'])) || (!f && age > 26*36e5));
+    u.behind = cmpVer(fw, latest) < 0;
+    u.credsFailing = /could not join|no creds|auth|wrong pass/i.test(u.upd);
+    u.otaProven = /^(ok|installing)/i.test(u.upd);
+    u.path = updatePath(u);
+    u.issues = issuesFor(u);
+    u.sev = Math.max(-1, ...u.issues.map(i=>i.sev));
+    return u;
+  });
+  BY = {}; UNITS.forEach(u => BY[u.id] = u);
+}
+
+function updatePath(u){
+  if (u.dormant) return 'dormant';
+  if (u.offline) return 'offline';
+  if (!u.behind) return 'current';
+  if (cmpVer(u.fw, cfg.wifiOtaMinFw) < 0) return 'visit';
+  if (u.battV != null && u.battV < (HOLD_V[u.chem] || 3.25)) return 'hold';
+  if (u.credsFailing || (!u.ssid && !u.otaProven)) return 'creds';
+  return 'remote';
+}
+const PATHS = {
+  current:{t:'Up to date', c:'good'}, remote:{t:'Remote-ready', c:'good'}, creds:{t:'Needs WiFi creds', c:'warn'},
+  hold:{t:'Hold – low batt', c:'warn'}, visit:{t:'Needs visit (USB)', c:'bad'}, offline:{t:'Offline', c:'bad'}, dormant:{t:'Dormant', c:''}
+};
+const pathChip = p => `<span class="chip ${PATHS[p].c}">${PATHS[p].t}</span>`;
+
+function issuesFor(u){
+  const I = [], add = (sev, title, detail, actions=[]) => I.push({sev, title, detail, actions, u});
+  if (u.dormant){ add(0, 'Dormant', `Nothing heard for ${ago(u.lastSeen)}. Retire it or power it up.`); return I; }
+  if (u.offline) add(3, 'Offline', `${u.fn ? u.fn.Event : 'No data'} · last seen ${ago(u.lastSeen)}`, [['status','Ping']]);
+  const surv = u.surv ?? (u.chem === 'Li-ion' ? 3.3 : 3.05);
+  if (u.battV != null && u.battV < surv + 0.05) add(3, 'Battery critical', `${u.battV.toFixed(2)} V, at the survival cut-off (${surv} V)`);
+  else if (u.battV != null && u.battV < (LOW_V[u.chem] || 3.2)) add(2, 'Battery low', `${u.battV.toFixed(2)} V (${u.chem || 'chem unknown'})`);
+  if (u.fault && !/^ok$/i.test(u.fault)) add(3, 'Charger fault', `Fault: ${u.fault}`);
+  if (u.deployed && u.charging === 'no' && (u.sun ?? 0) > 20 && u.battV != null && u.battV < (u.chem === 'Li-ion' ? 3.95 : 3.30))
+    add(2, 'Not charging in daylight', `Sun ${u.sun}°, ${u.battV.toFixed(2)} V and not charging — check panel and wiring`);
+  if (u.fn && /⚠/.test(u.fn['Normal?']) && !u.offline) add(/critical/i.test(u.fn['Normal?']) ? 3 : 1, u.fn['Normal?'].replace('⚠','').trim() || 'Flagged', u.fn.Event);
+  if (u.behind){
+    const m = { remote:[1,'Firmware update ready', `${u.fw} → ${cfg.latestFw} over WiFi`, [['update','Update']]],
+      creds:[2,'Behind firmware, needs WiFi creds', u.credsFailing ? `Last try: ${u.upd}` : `${u.fw}; no WiFi network on record`, [['creds','Push creds'],['update','Try update']]],
+      hold:[1,'Update on hold', `${u.fw}; battery ${u.battV?.toFixed(2)} V is too low to update safely`],
+      visit:[2,'Needs USB update', `${u.fw} is older than ${cfg.wifiOtaMinFw} and can't update over the air`] }[u.path];
+    if (m) add(...m);
+  } else if (u.credsFailing) add(1, 'WiFi update failed', u.upd, [['creds','Push creds']]);
+  if (/probation/i.test(u.upd)) add(0, 'Update on probation', 'New firmware is running on probation. Check it reports normally after the next reboot.', [['status','Status']]);
+  if (u.rsrp != null && u.rsrp < -110 && !u.offline) add(1, 'Weak signal', `RSRP ${u.rsrp} dBm`, [['bandscan','Band scan']]);
+  if ((u.txf ?? 0) >= 5) add(1, 'Transmit failures', `${u.txf} failed sends recently`);
+  if (u.s.Force && u.s.Force !== '0') add(1, 'Force mode left on', `force=${u.s.Force}`, [['force0','Clear']]);
+  if (u.s.Sync && !/in sync/i.test(u.s.Sync)) add(1, 'Settings not applied', `Sync: ${u.s.Sync}`);
+  return I;
+}
+const sevCls = s => s >= 3 ? 'bad' : s >= 1 ? 'warn' : '';
+function statusOf(u){
+  if (u.dormant) return ['', 'Dormant'];
+  if (u.sev >= 3) return ['bad', u.issues.find(i=>i.sev>=3).title];
+  if (u.sev >= 1) return ['warn', u.issues.filter(i=>i.sev>=1).sort((a,b)=>b.sev-a.sev)[0].title];
+  return ['good', 'OK'];
+}
+
+async function getJSON(params){
+  const url = new URL(cfg.endpoint);
+  Object.entries(Object.assign({token: cfg.token}, params)).forEach(([k,v]) => url.searchParams.set(k, v));
+  const r = await fetch(url, {redirect:'follow'});
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || 'request failed');
+  return j;
+}
+
+async function loadData(quiet){
+  if (cfg.endpoint && cfg.token){
+    try { DATA = await getJSON({cmd:'dashboard'}); SOURCE = 'live'; NOW = Date.now(); }
+    catch(e){ if (!DATA || SOURCE!=='live'){ DATA = SNAPSHOT; SOURCE = 'snapshot'; } toast('Live data failed: ' + e.message, 5000); }
+  } else { DATA = SNAPSHOT; SOURCE = 'snapshot'; }
+  if (SOURCE === 'snapshot'){ TZ = SNAPSHOT.tz; NOW = parseTs(SNAPSHOT.generated); }
+  HIST_CACHE = {};
+  buildUnits(); renderAll();
+  $('#srcDot').className = 'dot ' + (SOURCE==='live' ? 'good' : 'warn');
+  $('#srcText').textContent = SOURCE==='live' ? `Live · ${new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}` : `Snapshot · ${DATA.generated.slice(0,16)} NZT`;
+  $('#srcPill').title = SOURCE==='live' ? 'Reading the fleet sheet through Apps Script' : 'Built-in copy of the sheet. Connect live data in Setup.';
+}
+async function checkLatest(){
+  if (!cfg.autoLatest) return;
+  try {
+    const r = await fetch('https://api.github.com/repos/Leap-Innovation/predictwind-firmware-releases/releases/latest');
+    if (!r.ok) return; const j = await r.json();
+    if (j.tag_name && verParts(j.tag_name) && cmpVer(j.tag_name, cfg.latestFw) !== 0){ cfg.latestFw = j.tag_name; saveCfg(); buildUnits(); renderAll(); toast('Latest firmware on GitHub: ' + j.tag_name); }
+  } catch {}
+}
+
+/* ===================== command layer ===================== */
+let CMDLOG = store.get(LOG_KEY, []);
+const RISKY = { restart:'Reboots the unit. It will be offline for about a minute.', 'store=1':'Parks the unit in STORAGE: radio-dark until sun or a magnet wakes it. You cannot reach it remotely until then.', 'otarevert=1':'Rolls the unit back to its previous firmware and reboots it.' };
+async function sendCommand(station, c){
+  const entry = { t: Date.now(), station, c: c.replace(/(wificreds=[^|]*\|).*/, '$1••••'), ok:false, msg:'' };
+  try {
+    if (cfg.route === 'script'){
+      if (!cfg.endpoint || !cfg.token) throw new Error('Connect live data in Setup to send commands');
+      const j = await getJSON({cmd:'dash_send', station, c}); entry.ok = true; entry.msg = 'sent via ' + j.feed;
+    } else {
+      if (!cfg.aioKey) throw new Error('Add an AIO key in Setup for direct mode');
+      const value = station === 'ALL' ? c : `@${station} ${c}`;
+      const r = await fetch(`https://io.adafruit.com/api/v2/${encodeURIComponent(cfg.aioUser)}/feeds/${encodeURIComponent(cfg.cmdFeed)}/data`, {
+        method:'POST', headers:{'Content-Type':'application/json','X-AIO-Key':cfg.aioKey}, body: JSON.stringify({value}) });
+      if (!r.ok) throw new Error('AIO HTTP ' + r.status); entry.ok = true; entry.msg = 'sent direct';
+    }
+  } catch(e){ entry.msg = e.message; }
+  CMDLOG.unshift(entry); CMDLOG = CMDLOG.slice(0, 100); store.set(LOG_KEY, CMDLOG); renderCmdLog();
+  return entry;
+}
+async function sendMany(ids, c, label){
+  let ok = 0;
+  for (let i=0;i<ids.length;i++){
+    toast(`${label}: ${i+1}/${ids.length} · ${BY[ids[i]]?.label || ids[i]}`, 8000);
+    const r = await sendCommand(ids[i], typeof c === 'function' ? c(ids[i]) : c);
+    if (r.ok) ok++; else { toast(`Stopped: ${r.msg}`, 6000); return ok; }
+    if (i < ids.length-1) await sleep(1300);
+  }
+  toast(`${label}: sent to ${ok} unit${ok===1?'':'s'}`);
+  return ok;
+}
+
+function modal(html, {onOpen}={}){
+  return new Promise(res => {
+    const bg = $('#modalBg'), m = $('#modal'); m.innerHTML = html; bg.classList.add('on');
+    const close = v => { bg.classList.remove('on'); m.innerHTML=''; document.removeEventListener('keydown', key); res(v); };
+    const key = e => { if (e.key === 'Escape') close(null); };
+    document.addEventListener('keydown', key);
+    m.querySelectorAll('[data-close]').forEach(b => b.onclick = () => close(null));
+    m.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => { if (b.disabled) return; close(m.__collect ? m.__collect() : true); });
+    bg.onclick = e => { if (e.target === bg) close(null); };
+    onOpen && onOpen(m);
+    const first = m.querySelector('input,select,[data-ok]'); first && first.focus();
+  });
+}
+async function confirmAction({title, body, ok='Confirm', danger=false, type}){
+  return modal(`<h2>${esc(title)}</h2><div>${body}</div>
+    ${type ? `<label class="field" style="margin-top:12px"><span>Type <b>${esc(type)}</b> to confirm</span><input type="text" id="mType"></label>` : ''}
+    <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn ${danger?'danger':'pri'}" data-ok ${type?'disabled':''}>${esc(ok)}</button></div>`,
+    { onOpen: m => { if (type){ const i = m.querySelector('#mType'), b = m.querySelector('[data-ok]'); i.oninput = () => b.disabled = i.value.trim() !== type; } } });
+}
+
+/* High-level actions (shared by console, unit, matrix) */
+const ACT = {
+  async status(ids){ return sendMany(ids, 'status', 'Status request'); },
+  async bandscan(ids){ return sendMany(ids, 'bandscan', 'Band scan'); },
+  async force0(ids){ return sendMany(ids, 'force=0', 'Clear force'); },
+  async restart(ids){
+    if (!await confirmAction({title:`Restart ${ids.length===1 ? BY[ids[0]].label : ids.length+' units'}?`, body:esc(RISKY.restart), ok:'Restart', danger:true})) return;
+    return sendMany(ids, 'restart', 'Restart');
+  },
+  async storage(ids){
+    const u = BY[ids[0]];
+    if (!await confirmAction({title:`Park ${u.label} in storage?`, body:esc(RISKY['store=1']), ok:'Park in storage', danger:true, type:u.label})) return;
+    return sendMany(ids, 'store=1', 'Storage');
+  },
+  async unstore(ids){ return sendMany(ids, 'store=0', 'Unpark'); },
+  async revert(ids){
+    const u = BY[ids[0]];
+    if (!await confirmAction({title:`Revert ${u.label} firmware?`, body:esc(RISKY['otarevert=1']), ok:'Revert', danger:true})) return;
+    return sendMany(ids, 'otarevert=1', 'Revert');
+  },
+  async update(ids, opts={}){
+    const v = cfg.latestFw;
+    const list = ids.map(id => BY[id]).filter(Boolean);
+    const warn = list.filter(u => u.path !== 'remote' && u.path !== 'current');
+    const ok = await confirmAction({ title:`Update ${list.length} unit${list.length===1?'':'s'} to ${v}?`,
+      body:`<div class="muted">Each unit downloads the signed image over WiFi, installs it, reboots, and runs on probation until it reports in.</div>
+        <ul>${list.map(u=>`<li>${esc(u.label)} <span class="faint mono">${esc(u.fw)}</span> ${u.path!=='remote'?pathChip(u.path):''}</li>`).join('')}</ul>
+        ${warn.length ? `<div class="banner" style="margin:8px 0 0">${warn.length} unit${warn.length===1?' isn\'t':'s aren\'t'} marked remote-ready. Their update may fail.</div>`:''}
+        <div class="faint mono" style="font-size:11.5px;overflow-wrap:anywhere;margin-top:8px">${esc(otaUrl(v))}</div>`,
+      ok:`Send update` });
+    if (!ok) return;
+    return sendMany(list.map(u=>u.id), 'wifiupdate=' + otaUrl(v), 'Firmware update');
+  },
+  async creds(ids){
+    const pre = ids.length === 1 ? (BY[ids[0]].ssid || '') : '';
+    const res = await modal(`<h2>Push WiFi credentials</h2>
+      <div class="muted">To ${ids.length===1 ? esc(BY[ids[0]].label) : ids.length+' units'}. The password travels in plain text on the command feed, so use a guest or IoT network.</div>
+      <div class="stack" style="margin-top:12px">
+        <label class="field"><span>Network (SSID)</span><input type="text" id="mSsid" value="${esc(pre)}" maxlength="32"></label>
+        <label class="field"><span>Password</span><input type="password" id="mPw" maxlength="63"></label>
+        <label class="inline"><input type="checkbox" id="mThenUpd"> Then send the firmware update</label>
+        <div id="mErr" class="faint"></div>
+      </div>
+      <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-ok disabled>Send</button></div>`,
+      { onOpen: m => {
+        const s=m.querySelector('#mSsid'), p=m.querySelector('#mPw'), b=m.querySelector('[data-ok]'), e=m.querySelector('#mErr');
+        const v = () => { const bad = /\|/.test(s.value+p.value); e.textContent = bad ? 'The | character is not allowed.' : ''; b.disabled = !s.value.trim() || bad; };
+        s.oninput = p.oninput = v; v();
+        m.__collect = () => ({ssid:s.value.trim(), pw:p.value, upd:m.querySelector('#mThenUpd').checked});
+      }});
+    if (!res) return;
+    const n = await sendMany(ids, `wificreds=${res.ssid}|${res.pw}`, 'WiFi creds');
+    if (res.upd && n === ids.length){ await sleep(1500); return sendMany(ids, 'wifiupdate=' + otaUrl(cfg.latestFw), 'Firmware update'); }
+  },
+  async diroffset(ids){
+    const u = BY[ids[0]];
+    const r = await modal(`<h2>Wind direction offset</h2><div class="muted">Degrees added on-device so reported direction is true north (firmware V6.0.7+).</div>
+      <label class="field" style="margin-top:12px"><span>Offset (°)</span><input type="number" id="mOff" min="-359" max="359" step="1" value="${esc(u.diroff||0)}"></label>
+      <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-ok>Send</button></div>`,
+      {onOpen:m=>m.__collect=()=>m.querySelector('#mOff').value});
+    if (r == null || r === '') return;
+    return sendMany(ids, 'diroffset=' + Math.round(+r), 'Dir offset');
+  },
+  async backhaul(ids){
+    const r = await modal(`<h2>Backhaul mode</h2><div class="muted">How the unit sends data. "Auto" prefers WiFi and falls back to cellular.</div>
+      <div class="seg" style="margin-top:12px" id="mBh"><button data-v="cellular" aria-pressed="false">Cellular</button><button data-v="auto" aria-pressed="true">Auto</button><button data-v="wifi" aria-pressed="false">WiFi</button></div>
+      <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-ok>Send</button></div>`,
+      {onOpen:m=>{ let v='auto'; m.querySelectorAll('#mBh button').forEach(b=>b.onclick=()=>{ v=b.dataset.v; m.querySelectorAll('#mBh button').forEach(x=>x.setAttribute('aria-pressed', x===b)); }); m.__collect=()=>v; }});
+    if (!r) return;
+    return sendMany(ids, 'backhaul=' + r, 'Backhaul');
+  }
+};
+
+/* ===================== render: console ===================== */
+let unitFilter = 'all', SEL = new Set();
+function renderAll(){ renderConsole(); renderUnitPicker(); renderUnit(); renderMatrix(); renderWizard(); }
+
+function renderConsole(){
+  const active = UNITS.filter(u => !u.dormant && !u.dev);
+  const onLatest = active.filter(u => !u.behind).length;
+  const ready = active.filter(u => u.path === 'remote');
+  const svc = active.filter(u => u.sev >= 2).length;
+  const off = active.filter(u => u.offline).length;
+  $('#tiles').innerHTML = [
+    ['On latest', `${onLatest}<span class="muted" style="font-size:16px">/${active.length}</span>`, onLatest===active.length?'good':''],
+    ['Updates ready', ready.length, ready.length?'':'' ],
+    ['Needs service', svc, svc?'warn':'good'],
+    ['Offline', off, off?'bad':'good']
+  ].map(([l,n,c]) => `<div class="card tile ${c}"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('');
+  $('#latestTxt').textContent = `latest ${cfg.latestFw} · ${UNITS.filter(u=>u.dormant||u.dev).length} dormant/dev units not counted`;
+  // firmware bar
+  const vers = {}; active.forEach(u => (vers[u.fw||'?'] ||= []).push(u));
+  const keys = Object.keys(vers).sort((a,b)=>cmpVer(b,a));
+  const clsFor = v => cmpVer(v, cfg.latestFw) >= 0 ? 'good' : cmpVer(v, cfg.wifiOtaMinFw) >= 0 ? 'warn' : 'bad';
+  $('#fwbar').innerHTML = keys.map(k => `<span class="${clsFor(k)}" style="width:${vers[k].length/active.length*100}%;border-right:1px solid var(--surface)" title="${esc(k)}: ${vers[k].map(u=>u.label).join(', ')}"></span>`).join('');
+  $('#fwlegend').innerHTML = keys.map(k => `<span title="${esc(vers[k].map(u=>u.label).join(', '))}"><i style="background:var(--${clsFor(k)})"></i><span class="mono">${esc(k)}</span> · ${vers[k].length}</span>`).join('') +
+    `<span class="faint">green latest · amber can update over WiFi · red needs USB</span>`;
+  const b = $('#batchUpdBtn'); b.textContent = `Update ${ready.length} eligible`; b.disabled = !ready.length;
+  b.onclick = () => ACT.update(ready.map(u=>u.id));
+  // queue
+  const q = UNITS.flatMap(u => u.issues.filter(i => i.sev >= 1 || (i.sev===0 && !u.dormant))).sort((a,b)=>b.sev-a.sev || a.u.label.localeCompare(b.u.label));
+  $('#queue').innerHTML = q.length ? q.map((i,ix) => `<li><span class="dot ${sevCls(i.sev)}"></span><div class="body">
+      <div><span class="link t" data-open="${i.u.id}">${esc(i.u.label)}</span> <span class="muted">· ${esc(i.title)}</span></div><div class="d">${esc(i.detail||'')}</div></div>
+      <div class="row">${i.actions.map(([a,l])=>`<button class="btn sm" data-qa="${a}" data-id="${i.u.id}">${esc(l)}</button>`).join('')}</div></li>`).join('')
+    : '<div class="empty">Nothing needs attention.</div>';
+  renderUnitTable(); renderCmdLog();
+}
+function renderCmdLog(){
+  $('#cmdlog').innerHTML = CMDLOG.length ? CMDLOG.slice(0,12).map(e => `<li><span class="dot ${e.ok?'good':'bad'}"></span><div class="body">
+    <div><b>${esc(BY[e.station]?.label || e.station)}</b> <span class="mono">${esc(e.c.length>60?e.c.slice(0,60)+'…':e.c)}</span></div>
+    <div class="d">${new Date(e.t).toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})} · ${esc(e.msg)}</div></div></li>`).join('')
+    : '<div class="empty">No commands sent from this browser yet.</div>';
+}
+function signalBars(rsrp){
+  if (rsrp == null) return '';
+  const n = rsrp >= -85 ? 4 : rsrp >= -95 ? 3 : rsrp >= -105 ? 2 : rsrp >= -115 ? 1 : 0;
+  const c = n >= 3 ? 'good' : n === 2 ? 'warn' : 'bad';
+  return `<span class="bars ${c}" title="RSRP ${rsrp} dBm">${[5,8,11,14].map((h,i)=>`<i class="${i<n?'on':''}" style="height:${h}px"></i>`).join('')}</span>`;
+}
+function renderUnitTable(){
+  const q = $('#unitSearch').value.trim().toLowerCase();
+  let list = UNITS.filter(u => !q || (u.label+' '+u.id).toLowerCase().includes(q));
+  list = list.filter(u => ({ all:true, attn:u.sev>=1, behind:u.behind && !u.dormant, deployed:u.deployed, bench:/bench/i.test(u.deploy) })[unitFilter]);
+  list.sort((a,b) => (a.dormant-b.dormant) || (b.sev-a.sev) || a.label.localeCompare(b.label));
+  $('#unitTbl').innerHTML = `<thead><tr><th style="width:28px"><input type="checkbox" id="selAll" aria-label="Select all"></th><th>Unit</th><th>Status</th><th>Firmware</th><th>Update path</th><th class="num">Battery</th><th>Signal</th><th>Last seen</th><th class="hide-sm">Deployment</th></tr></thead><tbody>` +
+    (list.length ? list.map(u => { const [c,t] = statusOf(u); return `<tr style="${u.dormant?'opacity:.55':''}">
+      <td><input type="checkbox" data-sel="${u.id}" ${SEL.has(u.id)?'checked':''} aria-label="Select ${esc(u.label)}"></td>
+      <td><span class="link" data-open="${u.id}"><b>${esc(u.label)}</b></span><div class="faint mono" style="font-size:11.5px">${u.id}</div></td>
+      <td><span class="row" style="gap:6px;flex-wrap:nowrap"><span class="dot ${c}"></span>${esc(t)}</span></td>
+      <td class="mono">${esc(u.fw)}</td><td>${pathChip(u.path)}</td>
+      <td class="num">${u.battV!=null ? u.battV.toFixed(2)+' V' : '<span class="faint">—</span>'}</td>
+      <td>${u.rsrp!=null ? u.rsrp+' dBm'+signalBars(u.rsrp) : '<span class="faint">—</span>'}${u.cinr!=null?`<span class="faint"> · CINR ${u.cinr}</span>`:''}</td>
+      <td title="${esc(fmtTime(u.lastSeen))}">${ago(u.lastSeen)}</td><td class="hide-sm muted">${esc(u.deploy)}</td></tr>`; }).join('')
+      : `<tr><td colspan="9"><div class="empty">No units match.</div></td></tr>`) + '</tbody>';
+  $('#selAll').onchange = e => { list.forEach(u => e.target.checked ? SEL.add(u.id) : SEL.delete(u.id)); renderUnitTable(); };
+  updateBulk();
+}
+function updateBulk(){ const n = SEL.size; $('#bulkBar').classList.toggle('on', n>0); $('#bulkN').textContent = `${n} selected`; }
+
+/* ===================== render: unit ===================== */
+let CUR = null, hParam = 'batt', hRange = 7, hCmp = '';
+const PARAMS = [
+  {k:'batt', t:'Battery V', unit:'V', hist:'Battery (V)', st:'Batt V', dp:3},
+  {k:'chg', t:'Charge current', unit:'mA', st:'Peak chg mA', dp:0},
+  {k:'rsrp', t:'RSRP', unit:'dBm', st:'RSRP', dp:0},
+  {k:'cinr', t:'CINR', unit:'dB', st:'CINR', dp:0},
+  {k:'temp', t:'Temp', unit:'°C', hist:'Temp (°C)', st:'Temp °C', dp:1},
+  {k:'wind', t:'Wind', unit:'kt', hist:'Avg Speed (kt)', dp:1},
+  {k:'boots', t:'Reboots / day', unit:'', dp:0}
+];
+function renderUnitPicker(){
+  const sorted = [...UNITS].sort((a,b)=>(a.dormant-b.dormant)||a.label.localeCompare(b.label));
+  const opts = sorted.map(u => `<option value="${u.id}">${esc(u.label)} · ${u.id}</option>`).join('');
+  $('#uPick').innerHTML = opts; $('#hCmp').innerHTML = '<option value="">— none —</option>' + opts;
+  if (!CUR || !BY[CUR]) CUR = ([...sorted].sort((a,b)=>b.sev-a.sev)[0] || sorted[0])?.id;
+  $('#uPick').value = CUR; $('#hCmp').value = hCmp;
+  if (!$('#hParam').children.length) $('#hParam').innerHTML = PARAMS.map(p=>`<button data-p="${p.k}" aria-pressed="${p.k===hParam}">${p.t}</button>`).join('');
+}
+function kv(pairs){ return pairs.filter(Boolean).map(([k,v]) => `<dt>${esc(k)}</dt><dd>${v ?? '<span class="faint">—</span>'}</dd>`).join(''); }
+const nr = '<span class="faint">not reported yet</span>';
+function renderUnit(){
+  const u = BY[CUR]; if (!u) return;
+  const [c,t] = statusOf(u);
+  $('#uTitle').textContent = u.label;
+  $('#uSub').textContent = `${u.id} · ${u.deploy || 'no deployment set'} · ${u.sensor || 'sensor ?'}`;
+  $('#uChips').innerHTML = `<span class="chip ${c}">${esc(t)}</span>${pathChip(u.path)}<span class="chip mono">${esc(u.fw)}</span>`;
+  const bar = (v, lo, hi) => { if (v==null) return ''; const n = Math.max(0, Math.min(4, Math.round((v-lo)/(hi-lo)*4))); const cl = n>=3?'good':n===2?'warn':'bad'; return `<span class="bars ${cl}">${[5,8,11,14].map((h,i)=>`<i class="${i<n?'on':''}" style="height:${h}px"></i>`).join('')}</span>`; };
+  const viaWifi = u.otaProven ? 'WiFi proven for updates' : '';
+  $('#uConn').innerHTML = kv([
+    ['Backhaul', u.s.Backhaul || (u.ssid ? 'cellular + WiFi on record' : 'cellular (LTE-M)')],
+    ['WiFi network', u.ssid ? esc(u.ssid) : '<span class="faint">none on record</span>'],
+    ['WiFi IP / RSSI', nr],
+    ['IMEI', u.imei ? `<span class="mono">${esc(u.imei)}</span>` : null],
+    ['SIM ICCID', u.iccid ? `<span class="mono">${esc(u.iccid)}</span>` : '<span class="faint">unknown. Run bring-up or request it.</span>'],
+    ['Operator', nr],
+    ['Serving band', u.band && u.band !== '0' && u.band !== '-1' ? 'B' + esc(u.band) : '<span class="faint">—</span>'],
+    ['RSRP', u.rsrp!=null ? `${u.rsrp} dBm ${bar(u.rsrp,-120,-80)}` : null],
+    ['RSRQ', u.rsrq!=null ? `${u.rsrq} dB ${bar(u.rsrq,-20,-5)}` : null],
+    ['CINR', u.cinr!=null ? `${u.cinr} dB ${bar(u.cinr,-5,20)}` : null],
+    ['Modem SVN', u.svn ? esc(u.svn) : null],
+    viaWifi && ['Note', viaWifi]
+  ]);
+  const surv = u.surv ?? (u.chem==='Li-ion'?3.3:3.05), eco = u.eco ?? (u.chem==='Li-ion'?3.6:3.15);
+  $('#uDiag').innerHTML = kv([
+    ['Battery', u.battV!=null ? `<b>${u.battV.toFixed(3)} V</b> <span class="faint">· ${esc(u.chem||'?')} · ECO ${eco} / survival ${surv} V</span>` : null],
+    ['Charging', u.charging ? `${esc(u.charging)}${u.pchg!=null?` <span class="faint">· peak ${u.pchg} mA in / ${u.pload??'—'} mA load</span>`:''}` : null],
+    ['Charger fault', u.fault ? esc(u.fault) : null],
+    ['Mode', esc(u.mode)],
+    ['Uptime', u.uptime!=null ? fmtDur(u.uptime) : null],
+    ['Lifetime reboots', u.reboots ?? null],
+    ['Tx fails', `${u.txf ?? '—'} recent <span class="faint">· ${u.txfTotal ?? '—'} total</span>`],
+    ['Last reset', u.reset ? `<span class="mono">${esc(u.reset)}</span>${u.crumb && u.crumb!=='none' ? ` <span class="faint">· crumb</span> <span class="mono">${esc(u.crumb)}</span>`:''}` : null],
+    ['Sensor health', nr],
+    ['Last update result', u.upd ? esc(u.upd) : null],
+    ['Last seen', `${ago(u.lastSeen)} <span class="faint">· ${fmtTime(u.lastSeen)}</span>`]
+  ]);
+  const A = [['status','Request status'],['update',`Update to ${cfg.latestFw}`, !u.behind],['creds','Push WiFi creds'],['bandscan','Band scan'],['diroffset','Dir offset'],['backhaul','Backhaul'],['restart','Restart','',1],['storage','Storage','',1],['revert','Revert firmware','',1]];
+  if (u.storage) A.splice(7,1,['unstore','Unpark']);
+  $('#uActions').innerHTML = A.map(([a,l,dis,d]) => `<button class="btn ${d?'danger':''} ${a==='update'&&u.path==='remote'?'pri':''}" data-ua="${a}" ${dis?'disabled title="Already on latest"':''}>${esc(l)}</button>`).join('');
+  $('#uActNote').textContent = (SOURCE==='live' || cfg.route==='aio') ? 'Commands go out on the next wake. Units check the command feed each cycle.' : 'Showing the built-in snapshot. Connect live data in Setup to send commands.';
+  // events
+  const ev = u.rows.slice(0, 12);
+  $('#uEvents').innerHTML = ev.length ? `<thead><tr><th>When</th><th>Event</th><th>Check</th><th>FW</th><th class="num">Batt</th><th>Reset</th><th>Crumb</th></tr></thead><tbody>${ev.map(r=>`<tr>
+    <td title="${esc(r.Timestamp)}">${ago(r._t)}</td><td>${esc(r.Event)}</td><td><span class="chip ${/⚠/.test(r['Normal?'])?'warn':/✓/.test(r['Normal?'])?'good':''}">${esc(r['Normal?'])}</span></td>
+    <td class="mono">${esc(r.FW)}</td><td class="num">${esc(r['Batt V'])}</td><td class="mono">${esc(r.Reset)}</td><td class="mono">${esc(r.Crumb)}</td></tr>`).join('')}</tbody>`
+    : '<tbody><tr><td><div class="empty">No status rows in range.</div></td></tr></tbody>';
+  renderHistory();
+}
+
+let HIST_CACHE = {};
+async function histFor(id, days){
+  if (SOURCE !== 'live') return [];
+  const key = id + '|' + days; if (HIST_CACHE[key]) return HIST_CACHE[key];
+  try { const j = await getJSON({cmd:'dash_history', station:id, days}); HIST_CACHE[key] = tableObjs(j).map(r => (r._t = parseTs(r['Timestamp (NZT)'] || r.Timestamp), r)); }
+  catch(e){ HIST_CACHE[key] = []; toast('History: ' + e.message); }
+  return HIST_CACHE[key];
+}
+async function seriesFor(id, p, t0){
+  const pts = [];
+  if (p.k === 'boots'){
+    const day = {}; (STATUS_BY[id]||[]).filter(r => r._t >= t0 && /boot/i.test(r.Wake)).forEach(r => { const d = Math.floor(r._t/864e5)*864e5 + 432e5; day[d] = (day[d]||0)+1; });
+    for (let d = Math.floor(t0/864e5)*864e5 + 432e5; d <= NOW; d += 864e5) pts.push([d, day[d]||0]);
+    return pts;
+  }
+  if (p.hist){ (await histFor(id, hRange)).forEach(r => { const v = num(r[p.hist]); if (r._t >= t0 && v != null && !(p.k==='batt' && v<=0)) pts.push([r._t, v]); }); }
+  if (p.st){ (STATUS_BY[id]||[]).forEach(r => { const v = num(r[p.st]); if (r._t >= t0 && v != null && !(p.k==='batt' && v<=0) && !(p.k==='chg' && r.Wake==='boot event')) pts.push([r._t, v]); }); }
+  return pts.sort((a,b)=>a[0]-b[0]);
+}
+async function renderHistory(){
+  const u = BY[CUR]; if (!u) return;
+  const p = PARAMS.find(x=>x.k===hParam), t0 = NOW - hRange*864e5, token = Symbol(); renderHistory.tok = token;
+  const A = await seriesFor(u.id, p, t0), B = hCmp && hCmp !== u.id ? await seriesFor(hCmp, p, t0) : null;
+  if (renderHistory.tok !== token) return;
+  const refs = p.k==='batt' ? [{v:u.eco ?? (u.chem==='Li-ion'?3.6:3.15), c:'ref-warn', t:'ECO'}, {v:u.surv ?? (u.chem==='Li-ion'?3.3:3.05), c:'ref-bad', t:'Survival'}] : [];
+  const series = [{name:u.label, pts:A, cls:'s-a'}]; if (B) series.push({name:BY[hCmp].label, pts:B, cls:'s-b'});
+  lineChart($('#hChart'), series, {t0, t1:NOW, unit:p.unit, dp:p.dp, refs, step: p.k==='boots'});
+  $('#hLegend').innerHTML = series.map(s=>`<span><svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" class="${s.cls}"/></svg> ${esc(s.name)} · ${s.pts.length} pts</span>`).join('') + refs.map(r=>`<span><svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" class="${r.c}" stroke-width="1.5"/></svg> ${r.t} ${r.v} V</span>`).join('');
+  $('#hSrc').textContent = SOURCE==='live' ? (p.hist ? 'hourly History + Status Log' : 'Status Log (kept 7 days)') : 'snapshot: status rows only. Connect live data for full history';
+}
+
+/* tiny SVG line chart */
+function niceTicks(lo, hi, n){ const span = hi-lo, step0 = span/n, mag = Math.pow(10, Math.floor(Math.log10(step0))), f = step0/mag; const step = (f<1.5?1:f<3?2:f<7?5:10)*mag; const out=[]; for(let v=Math.ceil(lo/step)*step; v<=hi+1e-9; v+=step) out.push(+v.toFixed(10)); return out; }
+function lineChart(el, series, o){
+  const all = series.flatMap(s=>s.pts);
+  if (!all.length){ el.innerHTML = '<div class="empty" style="padding-top:100px">No data for this unit in this range.</div>'; return; }
+  const W = Math.max(320, el.clientWidth || 700), H = 260, m = {l:52, r:14, t:12, b:26};
+  let y0 = Math.min(...all.map(p=>p[1]), ...o.refs.map(r=>r.v)), y1 = Math.max(...all.map(p=>p[1]), ...o.refs.map(r=>r.v));
+  if (y0 === y1){ y0 -= 1; y1 += 1; } const pad = (y1-y0)*.08; y0 -= pad; y1 += pad;
+  const X = t => m.l + (t-o.t0)/(o.t1-o.t0)*(W-m.l-m.r), Y = v => H-m.b - (v-y0)/(y1-y0)*(H-m.t-m.b);
+  const yt = niceTicks(y0, y1, 5), span = o.t1-o.t0, xt = [];
+  for (let i=0;i<=5;i++) xt.push(o.t0 + span*i/5);
+  const xf = t => span <= 2*864e5 ? new Date(t).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : new Date(t).toLocaleDateString([], {day:'numeric',month:'short'});
+  const gap = Math.max(3*36e5, span/40);
+  const path = pts => { let d='', prev=null; for (const [t,v] of pts){ d += (prev==null || t-prev > gap ? 'M' : 'L') + X(t).toFixed(1) + ',' + Y(v).toFixed(1); if (o.step) d += 'h0'; prev = t; } return d; };
+  const dots = s => s.pts.length < 40 ? s.pts.map(([t,v])=>`<circle cx="${X(t).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="2.4" class="${s.cls}" style="fill:var(--surface)"/>`).join('') : '';
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="History chart">
+    <g class="axis">${yt.map(v=>`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${m.l-6}" y="${Y(v)+4}" text-anchor="end">${v.toFixed(o.dp>2?2:o.dp)}</text>`).join('')}
+      ${xt.map(t=>`<text x="${X(t)}" y="${H-8}" text-anchor="middle">${xf(t)}</text>`).join('')}
+      <text x="${m.l}" y="${m.t-2}" style="font-size:10.5px">${esc(o.unit)}</text></g>
+    ${o.refs.map(r=>`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(r.v)}" y2="${Y(r.v)}" class="${r.c}" stroke-width="1.2"/>`).join('')}
+    ${series.map(s=>`<path d="${path(s.pts)}" class="${s.cls}"/>${dots(s)}`).join('')}
+    <line id="hx" y1="${m.t}" y2="${H-m.b}" stroke="var(--line-2)" style="display:none"/>
+    <rect x="${m.l}" y="${m.t}" width="${W-m.l-m.r}" height="${H-m.t-m.b}" fill="transparent" id="hov"/></svg><div class="tip"></div>`;
+  const svg = el.querySelector('svg'), tip = el.querySelector('.tip'), hx = el.querySelector('#hx');
+  el.querySelector('#hov').onmousemove = e => {
+    const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * W / r.width, t = o.t0 + (px-m.l)/(W-m.l-m.r)*span;
+    const near = series.map(s => { let best=null; for (const p of s.pts) if (!best || Math.abs(p[0]-t) < Math.abs(best[0]-t)) best=p; return best && [s, best]; }).filter(Boolean);
+    if (!near.length) return;
+    hx.setAttribute('x1', X(near[0][1][0])); hx.setAttribute('x2', X(near[0][1][0])); hx.style.display='';
+    tip.innerHTML = `<div class="faint">${fmtTime(near[0][1][0])}</div>` + near.map(([s,p])=>`<div><b>${(+p[1]).toFixed(o.dp)}</b> ${esc(o.unit)} <span class="muted">${esc(s.name)}</span></div>`).join('');
+    tip.style.display='block'; const lx = e.clientX - r.left; tip.style.left = Math.min(lx + 12, r.width - tip.offsetWidth - 4) + 'px'; tip.style.top = '10px';
+  };
+  el.querySelector('#hov').onmouseleave = () => { tip.style.display='none'; hx.style.display='none'; };
+}
+
+/* ===================== render: matrix ===================== */
+let mxOrient = 'rows', MXSEL = new Set();
+const short = v => String(v||'').replace(/^Leap_Innovation\/feeds\//,'');
+const FIELDS = [
+  {k:'fw', t:'Firmware', uni:true, get:u=>u.fw, fw:true},
+  {k:'day', t:'Day cycle s', uni:true, get:u=>u.s['Day (s)'], rep:u=>u.s['rep Day']},
+  {k:'night', t:'Night cycle s', uni:true, get:u=>u.s['Night (s)'], rep:u=>u.s['rep Night']},
+  {k:'force', t:'Force', uni:true, get:u=>u.s.Force, rep:u=>u.s['rep Force']},
+  {k:'psm', t:'PSM', uni:true, get:u=>u.s.PSM, rep:u=>u.s['rep PSM']},
+  {k:'apn', t:'APN', uni:true, get:u=>u.s.APN, rep:u=>u.s['rep APN'], ci:true},
+  {k:'host', t:'Broker', uni:true, get:u=>u.s.Host, rep:u=>u.s['rep Host']},
+  {k:'port', t:'Port', uni:true, get:u=>u.s.Port, rep:u=>u.s['rep Port']},
+  {k:'user', t:'Broker user', uni:true, get:u=>u.s.User, rep:u=>u.s['rep User']},
+  {k:'tw', t:'Wind topic', uni:true, get:u=>short(u.s['T-Wind']), rep:u=>u.s['rep T-Wind']!=null?short(u.s['rep T-Wind']):undefined},
+  {k:'ts', t:'Status topic', uni:true, get:u=>short(u.s['T-Stat']), rep:u=>u.s['rep T-Stat']!=null?short(u.s['rep T-Stat']):undefined},
+  {k:'tc', t:'Cmd topic', uni:true, get:u=>short(u.s['T-Cmd']), rep:u=>u.s['rep T-Cmd']!=null?short(u.s['rep T-Cmd']):undefined},
+  {k:'sync', t:'Sync', uni:true, get:u=>u.s.Sync},
+  {k:'deploy', t:'Deployment', get:u=>u.deploy},
+  {k:'chem', t:'Chemistry', get:u=>u.chem, rep:u=>u.s['rep Chem']!=null && u.s['rep Chem']!=='' ? (u.s['rep Chem']==='0'?'Li-ion':u.s['rep Chem']==='1'?'LiFePO4':u.s['rep Chem']) : undefined},
+  {k:'sensor', t:'Sensor', get:u=>u.sensor},
+  {k:'doff', t:'Dir offset °', get:u=>u.diroff},
+  {k:'ssid', t:'WiFi SSID', get:u=>u.ssid},
+  {k:'iccid', t:'ICCID', get:u=>u.iccid, mono:true},
+  {k:'upd', t:'Last update', get:u=>u.upd, flagIf:u=>u.credsFailing}
+];
+function mode(vals){ const c={}; vals.forEach(v=>c[v]=(c[v]||0)+1); return Object.entries(c).sort((a,b)=>b[1]-a[1])[0]?.[0] ?? ''; }
+function cellInfo(f, u, norms){
+  const v = String(f.get(u) ?? ''), rv = f.rep ? f.rep(u) : undefined;
+  const nv = f.ci ? v.toLowerCase() : v;
+  let cls = '', note = '';
+  if (f.fw && cmpVer(v, cfg.latestFw) < 0){ cls = 'c-bad'; note = 'behind ' + cfg.latestFw; }
+  else if (f.uni && !f.fw && v !== '' && nv !== norms[f.k]){ cls = 'c-warn'; note = 'fleet: ' + norms[f.k]; }
+  if (rv !== undefined && rv !== '' && v !== '' && (f.ci ? String(rv).toLowerCase() !== nv : String(rv) !== v)){ cls = cls || 'c-warn'; note = (note?note+' · ':'') + 'unit has ' + rv; }
+  if (f.flagIf && f.flagIf(u)) cls = cls || 'c-warn';
+  return {v, cls, note};
+}
+function renderMatrix(){
+  const q = $('#mxSearch').value.trim().toLowerCase(), incDev = $('#mxDev').checked, diff = $('#mxDiff').checked;
+  let us = UNITS.filter(u => (incDev || (!u.dormant && !u.dev)) && (!q || (u.label+u.id).toLowerCase().includes(q))).sort((a,b)=>a.label.localeCompare(b.label));
+  const base = UNITS.filter(u => !u.dormant && !u.dev);
+  const norms = {}; FIELDS.forEach(f => { if (f.uni) norms[f.k] = mode(base.map(u => { const v = String(f.get(u) ?? ''); return f.ci ? v.toLowerCase() : v; }).filter(v=>v!=='')); });
+  const info = {}; us.forEach(u => { info[u.id] = {}; FIELDS.forEach(f => info[u.id][f.k] = cellInfo(f, u, norms)); });
+  let fields = FIELDS;
+  if (diff){ fields = FIELDS.filter(f => us.some(u => info[u.id][f.k].cls)); us = us.filter(u => fields.some(f => info[u.id][f.k].cls)); }
+  const cell = (u, f) => { const c = info[u.id][f.k]; return `<td class="${c.cls} ${f.mono?'mono':''} ${f.fw&&MXSEL.has(u.id)?'sel-on':''}" ${c.cls?`data-mxc="${u.id}" style="cursor:pointer"`:''} title="${esc(c.note)}">${c.v===''?'<span class="faint">—</span>':esc(c.v.length>34?c.v.slice(0,34)+'…':c.v)}${c.note&&c.cls?`<small>${esc(c.note)}</small>`:''}</td>`; };
+  const uHead = u => `<label class="inline"><input type="checkbox" data-mxs="${u.id}" ${MXSEL.has(u.id)?'checked':''}><span class="link" data-open="${u.id}">${esc(u.label)}</span></label>`;
+  let html;
+  if (!us.length || !fields.length) html = `<tbody><tr><td><div class="empty">${diff ? 'No differences. Every uniform setting matches across the fleet.' : 'No units match.'}</div></td></tr></tbody>`;
+  else if (mxOrient === 'rows'){
+    html = `<thead><tr><th>Unit</th>${fields.map(f=>`<th>${esc(f.t)}${f.uni?'':' <span class="faint" title="per-site, not flagged">·</span>'}</th>`).join('')}</tr></thead><tbody>` +
+      us.map(u => `<tr><td>${uHead(u)}</td>${fields.map(f=>cell(u,f)).join('')}</tr>`).join('') + '</tbody>';
+  } else {
+    html = `<thead><tr><th>Setting</th>${us.map(u=>`<th>${uHead(u)}</th>`).join('')}</tr></thead><tbody>` +
+      fields.map(f => `<tr><td><b>${esc(f.t)}</b>${f.uni?'':' <span class="faint">per-site</span>'}</td>${us.map(u=>cell(u,f)).join('')}</tr>`).join('') + '</tbody>';
+  }
+  $('#mxTbl').innerHTML = html;
+  const n = MXSEL.size; $('#mxUpd').disabled = !n; $('#mxUpd').textContent = n ? `Update ${n} selected` : 'Update selected';
+}
+
+/* ===================== bring-up: serial ===================== */
+const SER = { port:null, reader:null, keep:false, open:false, dec:null, partial:'', lines:[], hist:[], hi:-1, info:null, lastInfo:null, flashing:false, idleT:0 };
+const MAX_LINES = 8000;
+function haveSerial(){ return 'serial' in navigator; }
+function setSerialUI(){
+  const on = SER.open;
+  $('#sConnect').textContent = on ? 'Disconnect' : 'Connect USB';
+  ['#sReset','#tmIn','#tmSend','#tStart','#cfSend','#clStatus'].forEach(s => $(s).disabled = !on);
+  const i = SER.info;
+  $('#sState').innerHTML = on ? `<span class="dot good"></span> Connected${i&&i.usbVendorId?` · ${i.usbVendorId.toString(16).padStart(4,'0')}:${(i.usbProductId||0).toString(16).padStart(4,'0')}`:''}`
+    : SER.lastInfo && $('#sAuto').checked ? '<span class="dot warn"></span> Waiting for the unit to come back…' : 'Not connected';
+}
+async function serOpen(port){
+  await port.open({ baudRate: +$('#sBaud').value, bufferSize: 65536 });
+  SER.port = port; SER.open = true; SER.keep = true; SER.info = port.getInfo ? port.getInfo() : null; SER.lastInfo = SER.info;
+  SER.dec = new TextDecoder(); SER.partial = ''; setSerialUI(); termSys('connected');
+  readLoop();
+}
+async function readLoop(){
+  while (SER.port && SER.port.readable && SER.keep){
+    SER.reader = SER.port.readable.getReader();
+    try { for(;;){ const {value, done} = await SER.reader.read(); if (done) break; if (value) onBytes(value); } }
+    catch(e){ if (SER.keep) termSys('connection dropped (' + e.message + ')'); }
+    finally { try { SER.reader.releaseLock(); } catch {} SER.reader = null; }
+    if (SER.keep && !SER.port.readable) break;
+  }
+}
+async function serClose(keepPort){
+  SER.keep = false;
+  try { if (SER.reader) await SER.reader.cancel(); } catch {}
+  await sleep(50);
+  try { if (SER.port) await SER.port.close(); } catch {}
+  SER.open = false; if (!keepPort){ SER.port = null; SER.lastInfo = null; } setSerialUI(); termSys('disconnected');
+}
+async function serWrite(text){
+  if (!SER.port?.writable) throw new Error('not connected');
+  const w = SER.port.writable.getWriter(); try { await w.write(new TextEncoder().encode(text)); } finally { w.releaseLock(); }
+}
+const sendLine = async (s, shown) => { await serWrite(s + '\r\n'); addLine('› ' + (shown ?? (s === '' ? '[Enter]' : s)), 'tx'); };
+async function serReset(){
+  if (!SER.port) return;
+  try { await SER.port.setSignals({ dataTerminalReady:false, requestToSend:true }); await sleep(120); await SER.port.setSignals({ dataTerminalReady:false, requestToSend:false }); termSys('reset pulse sent'); }
+  catch(e){ termSys('reset not supported on this port: ' + e.message); }
+}
+function onBytes(u8){
+  const s = SER.dec.decode(u8, {stream:true}).replace(/\x1b\[[0-9;]*[A-Za-z]/g,'');
+  const parts = (SER.partial + s).split('\n'); SER.partial = parts.pop();
+  parts.forEach(l => addLine(l.replace(/\r$/,''), 'rx'));
+  if (SER.partial.length > 2000){ addLine(SER.partial, 'rx'); SER.partial=''; }
+  // Prompts that don't end in a newline ("(y/n): ", "> ") sit in the partial buffer.
+  clearTimeout(SER.idleT);
+  if (SER.partial.trim()) SER.idleT = setTimeout(() => partialPrompt(SER.partial), 500);
+}
+const WAITERS = [];
+function waitForLine(re, ms){ return new Promise(res => { const w = { re, res, t: setTimeout(() => { WAITERS.splice(WAITERS.indexOf(w),1); res(null); }, ms) }; WAITERS.push(w); }); }
+function addLine(text, kind){
+  const L = {t: Date.now(), text, kind}; SER.lines.push(L); if (SER.lines.length > MAX_LINES) SER.lines.splice(0, SER.lines.length - MAX_LINES);
+  if (kind === 'rx'){
+    extractIdent(text); parseLine(text);
+    for (const w of [...WAITERS]) { const m = text.match(w.re); if (m){ clearTimeout(w.t); WAITERS.splice(WAITERS.indexOf(w),1); w.res(m); } }
+  }
+  termAppend(L);
+}
+const termSys = t => addLine('— ' + t, 'sys');
+function lineCls(L){ if (L.kind!=='rx') return L.kind; if (/\[FAIL\]|\bFAIL(ED)?\b|\bERROR\b|PANIC|abort\(/.test(L.text)) return 'f'; if (/\bWARN|⚠/.test(L.text)) return 'w'; if (/\[PASS\]|\bPASS\b|all PASS/.test(L.text)) return 'p'; if (/^>> /.test(L.text)) return 'q'; return ''; }
+function lineHTML(L){ const ts = $('#tmTs').checked ? `<span class="ts">${new Date(L.t).toLocaleTimeString([], {hour12:false})} </span>` : ''; return `<div class="${lineCls(L)}">${ts}${esc(L.text)}</div>`; }
+let termQueue = [], termRaf = 0;
+function termAppend(L){ const f = $('#tmFilter').value.trim().toLowerCase(); if (f && !L.text.toLowerCase().includes(f)) return; termQueue.push(L); if (!termRaf) termRaf = requestAnimationFrame(flushTerm); }
+function flushTerm(){
+  termRaf = 0; const el = $('#term'); el.insertAdjacentHTML('beforeend', termQueue.map(lineHTML).join('')); termQueue = [];
+  while (el.childElementCount > 3000) el.firstElementChild.remove();
+  if ($('#tmAuto').checked) el.scrollTop = el.scrollHeight;
+}
+function termRedraw(){ const f = $('#tmFilter').value.trim().toLowerCase(); $('#term').innerHTML = SER.lines.filter(L => !f || L.text.toLowerCase().includes(f)).slice(-3000).map(lineHTML).join(''); if ($('#tmAuto').checked) $('#term').scrollTop = 1e9; }
+async function sendTerm(){
+  const v = $('#tmIn').value; if (!SER.open) return;
+  await serWrite(v + $('#tmEol').value.replace('\\r','\r').replace('\\n','\n'));
+  addLine('› ' + v, 'tx'); if (v) { SER.hist.unshift(v); SER.hist = SER.hist.slice(0,50); } SER.hi = -1; $('#tmIn').value = ''; hidePrompt();
+}
+
+/* ===================== bring-up: firmware sources ===================== */
+const FW_REPO = 'Leap-Innovation/predictwind-firmware-releases';
+const FW = { prod:[], bringup:[], files:{} };
+async function loadFirmwareList(){
+  try {
+    const r = await fetch(`https://api.github.com/repos/${FW_REPO}/releases?per_page=60`);
+    if (r.ok){
+      FW.prod = []; FW.bringup = [];
+      for (const rel of await r.json()) for (const a of rel.assets || []) {
+        if (!/\.merged\.bin\.gz$/.test(a.name)) continue;
+        const e = { ver: rel.tag_name.replace(/^bringup-/,''), url: a.browser_download_url, size: a.size };
+        (rel.tag_name.startsWith('bringup-') ? FW.bringup : FW.prod).push(e);
+      }
+      FW.prod.sort((a,b)=>cmpVer(b.ver,a.ver)); FW.bringup.sort((a,b)=>cmpVer(b.ver,a.ver));
+    }
+  } catch {}
+  fillFwSelects();
+}
+function fillFwSelects(){
+  const opt = (kind) => {
+    const list = FW[kind], f = FW.files[kind];
+    let h = list.map((e,i) => `<option value="${esc(e.url)}">${kind==='prod'?'Production':'Bring-up test'} ${esc(e.ver)}${i===0?' (latest)':''} · GitHub</option>`).join('');
+    if (!list.length) h = `<option value="">${kind==='prod'?`Production ${esc(cfg.latestFw)}`:'Bring-up test'}: not published yet. Run publish_dashboard_firmware.sh, or use a file</option>`;
+    if (f) h = `<option value="file" selected>File: ${esc(f.name)}</option>` + h;
+    return h;
+  };
+  $('#fwTestSel').innerHTML = opt('bringup'); $('#fwProdSel').innerHTML = opt('prod');
+}
+async function gunzip(u8){ return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); }
+async function getImage(kind, say){
+  const sel = (kind==='prod' ? $('#fwProdSel') : $('#fwTestSel')).value;
+  let name, u8;
+  if (sel === 'file'){ const f = FW.files[kind]; name = f.name; u8 = new Uint8Array(await f.arrayBuffer()); }
+  else if (sel){
+    if (SOURCE !== 'live') throw new Error('connect live data in Setup to download firmware (or use a file)');
+    name = sel.split('/').pop(); say(`Downloading ${name}…`);
+    const j = await getJSON({cmd:'dash_fw', url: sel});
+    const bin = atob(j.b64); u8 = new Uint8Array(bin.length); for (let i=0;i<bin.length;i++) u8[i] = bin.charCodeAt(i);
+  } else throw new Error('no image available. Publish one or choose a file');
+  if (/\.gz$/.test(name) || (u8[0] === 0x1f && u8[1] === 0x8b)){ say('Unpacking…'); u8 = await gunzip(u8); name = name.replace(/\.gz$/,''); }
+  if (u8[0] !== 0xE9) throw new Error(`${name} doesn't look like an ESP32 flash image (first byte ${u8[0].toString(16)})`);
+  const ver = (name.match(/_(V?\d+\.\d+\.\d+[\w.+-]*?)\.merged/) || [])[1] || '';
+  return { name, u8, ver };
+}
+
+/* ===================== bring-up: flash (esptool-js) ===================== */
+async function flashImage(kind){
+  const P = kind==='prod' ? {prog:'#fProgProd', st:'#fStateProd', step:'flashProd'} : {prog:'#fProgTest', st:'#fStateTest', step:'flashTest'};
+  const prog = $(P.prog), say = t => $(P.st).textContent = t; prog.style.width = '0';
+  let img;
+  try { img = await getImage(kind, say); } catch(e){ return say('Can\'t get the image: ' + e.message); }
+  const erase = kind !== 'prod' && $('#fErase').checked;
+  if (!await confirmAction({title:`Flash ${kind==='prod'?'production':'the bring-up test'}${img.ver?' '+img.ver:''}?`,
+    body:`<div><b>${esc(img.name)}</b> · ${(img.u8.length/1048576).toFixed(1)} MB at <span class="mono">0x0</span>${erase?'<br><b>Erases the whole chip first</b>, including saved settings, WiFi details and the sensor type.':''}</div>`, ok:'Flash'})) return;
+  let port = SER.port, transport;
+  SER.flashing = true;
+  try {
+    say('Loading flasher…');
+    const { ESPLoader, Transport } = await import(cfg.esptoolUrl);
+    if (!port) port = await navigator.serial.requestPort();
+    if (SER.open) await serClose(true);
+    transport = new Transport(port, true);
+    const terminal = { clean(){}, writeLine:d=>addLine('[flash] '+d,'sys'), write:d=>{ if (String(d).trim()) addLine('[flash] '+d,'sys'); } };
+    const loader = new ESPLoader({ transport, baudrate: +cfg.flashBaud, terminal, romBaudrate: 115200 });
+    say('Connecting to the bootloader…');
+    const chip = await (loader.main ? loader.main() : loader.main_fn());
+    let bstr = ''; for (let i=0;i<img.u8.length;i+=0x8000) bstr += String.fromCharCode.apply(null, img.u8.subarray(i, i+0x8000));
+    const t0 = Date.now();
+    const opts = { fileArray:[{data:bstr, address:0}], flashSize:'keep', flashMode:'keep', flashFreq:'keep', eraseAll:erase, compress:true,
+      reportProgress:(i, w, t) => { prog.style.width = (w/t*100).toFixed(1)+'%'; say(`Writing ${(w/t*100).toFixed(0)}% · ${chip}`); } };
+    await (loader.writeFlash ? loader.writeFlash(opts) : loader.write_flash(opts));
+    say('Done. Resetting…');
+    try { if (loader.after) await loader.after('hard_reset'); else if (loader.hardReset) await loader.hardReset(); } catch {}
+    try { await transport.disconnect(); } catch {}
+    prog.style.width = '100%'; addLine(`[flash] wrote ${img.name} to ${chip} in ${Math.round((Date.now()-t0)/1000)} s`, 'sys');
+    SER.flashing = false;
+    await reopenAfterFlash(port);
+    if (kind === 'prod'){
+      WZ.expectProd = img.ver; WZ.ident.prodFw = ''; say(`Flashed ${img.name}. Waiting for the boot banner…`);
+      const m = await waitForLine(/PredictWind Weatherstation Pro\s+(V\d+\.\d+\.\d+\S*)/, 25000);
+      if (m && (!img.ver || cmpVer(m[1], img.ver) === 0)){ say(`Running ${m[1]}.`); wzDone('flashProd'); }
+      else if (m){ say(`Banner shows ${m[1]}, expected ${img.ver}. Check the image.`); WZ.done.flashProd = 'fail'; renderWizard(); }
+      else { say(`Flashed ${img.name}. No banner seen yet (press Reset if the console stays quiet).`); wzDone('flashProd'); }
+    } else {
+      WZ.ident.testFw = img.ver || WZ.ident.testFw; say(`Flashed ${img.name}. Waiting for the test menu…`); wzDone('flashTest');
+    }
+  } catch(e){
+    say('Flash failed: ' + e.message + '. If it can\'t reach the bootloader, hold BOOT, tap RESET, release BOOT and try again.');
+    try { await transport?.disconnect(); } catch {}
+  } finally { SER.flashing = false; setSerialUI(); }
+}
+async function reopenAfterFlash(port){
+  for (let i=0;i<16;i++){
+    if (SER.open) return;
+    try { await sleep(500); await serOpen(port); return; } catch {}
+    try {
+      const info = port.getInfo?.() || {}, ports = await navigator.serial.getPorts();
+      const p2 = ports.find(p => { const j = p.getInfo?.() || {}; return p !== port && j.usbVendorId === info.usbVendorId && j.usbProductId === info.usbProductId; });
+      if (p2){ await serOpen(p2); return; }
+    } catch {}
+  }
+  termSys('could not reopen the port after reset. Click Connect USB.');
+}
+
+/* ===================== commissioning wizard ===================== */
+const GX = ["Battery cells","I2C bus","INA228","Rail -> gauge ready","BME280","Battery voltage","Solar inputs","Charge current","Current direction",
+  "Sensor detect + 12V","Wind sensor warmup","Wind sensor data","SIM","LTE attach","Antenna signal","Time sync (SNTP)","Register in sheet",
+  "Current draw","Reed magnet","Deep-sleep wake","Sleep/wake cycle"];
+const STEPS = ['flashTest','runTest','flashProd','config','cloud','finish'];
+const newWZ = () => ({ step:'flashTest', done:{}, res:{}, cur:-1, verdict:'', running:false, pendingStart:false, ident:{}, rec:{}, cfgRes:[], cloud:{}, expectProd:'', t0:Date.now() });
+let WZ = newWZ();
+function wzGo(step){ WZ.step = step; renderWizard(); if (step === 'cloud') cloudStart(); }
+function wzDone(step, how='ok'){
+  WZ.done[step] = how; const i = STEPS.indexOf(step);
+  if (how !== 'fail' && i < STEPS.length-1 && WZ.step === step) WZ.step = STEPS[i+1];
+  renderWizard(); if (WZ.step === 'cloud') cloudStart();
+}
+function renderWizard(){
+  $$('.step').forEach(el => {
+    const s = el.dataset.step, st = WZ.done[s], chip = el.querySelector('[data-st]');
+    el.classList.toggle('open', s === WZ.step); el.classList.toggle('done', st === 'ok');
+    chip.className = 'chip ' + (st==='ok'?'good':st==='fail'?'bad':'');
+    chip.textContent = st==='ok'?'Done':st==='fail'?'Failed':st==='skip'?'Skipped': s===WZ.step?'Now':'';
+    chip.hidden = !chip.textContent;
+  });
+  const I = WZ.ident;
+  $('#wzUnit').textContent = I.station ? (BY[I.station]?.label && BY[I.station].label !== I.station ? `${BY[I.station].label} · ${I.station}` : I.station) : 'New unit';
+  $('#wzFw').textContent = [I.testFw && `test ${I.testFw}`, I.prodFw && `prod ${I.prodFw}`].filter(Boolean).join(' · ');
+  renderChecks(); renderRec(); renderCfgRes(); renderCloud(); renderIdent();
+}
+function renderChecks(){
+  const pill = r => r==='PASS' ? '<span class="chip good">Pass</span>' : r==='FAIL' ? '<span class="chip bad">Fail</span>' : r==='info' ? '<span class="chip">Info</span>' : r==='skip' ? '<span class="chip">Skipped</span>' : '<span class="chip faint">–</span>';
+  $('#tChecks').innerHTML = GX.map((n,i) => `<li class="${WZ.cur===i&&WZ.running?'cur':''}"><span class="faint mono" style="width:22px">${i+1}</span><span class="nm">${esc(n)}</span>${pill(WZ.res[n])}</li>`).join('');
+  const v = $('#tVerdict'); v.textContent = WZ.verdict ? (WZ.verdict==='PASS' ? 'All pass' : WZ.verdict) : WZ.running ? `${Object.keys(WZ.res).length}/21` : '';
+  v.className = 'verdict ' + (WZ.verdict==='PASS'?'good':WZ.verdict?'bad':'');
+  $('#tAnyway').hidden = WZ.verdict !== 'FAIL';
+}
+function renderRec(){
+  const R = WZ.rec, I = WZ.ident;
+  $('#tRec').innerHTML = Object.keys(R).length || I.iccid ? kv([
+    ['Battery', R.batt ? R.batt + ' V' : null], ['Charge current', R.chg ? R.chg + ' mA' : null], ['BME280', R.bme ? esc(R.bme) : null],
+    ['Wind warm-up', R.warmup ? R.warmup + ' ms' : null], ['RF', R.rf ? esc(R.rf) : null], ['ICCID', I.iccid ? `<span class="mono">${esc(I.iccid)}</span>` : null], ['Sensor', I.sensor ? esc(I.sensor) : null]
+  ].filter(([k,v]) => v)) : '';
+}
+function renderIdent(){
+  const I = WZ.ident, u = I.station && BY[I.station];
+  $('#tIdent').innerHTML = kv([
+    ['Station', I.station ? `<span class="mono">${esc(I.station)}</span> ${u ? `<span class="chip good">in fleet${u.label!==u.id?' as '+esc(u.label):''}</span>` : '<span class="chip">not in the sheet yet</span>'}` : '<span class="faint">waiting for the unit to identify itself</span>'],
+    ['Bring-up', WZ.verdict ? `${WZ.verdict==='PASS'?'<span class="chip good">All pass</span>':'<span class="chip bad">'+esc(WZ.verdict)+'</span>'} <span class="faint">${Object.values(WZ.res).filter(r=>r==='PASS').length}/21 passed</span>` : null],
+    ['Firmware', I.prodFw ? esc(I.prodFw) : null], ['ICCID', I.iccid ? `<span class="mono">${esc(I.iccid)}</span>` : null],
+    ['Sensor', I.sensor ? esc(I.sensor) : null], ['Signal', I.rsrp ? `RSRP ${esc(I.rsrp)} dBm${signalBars(+I.rsrp)}` : null]
+  ]);
+  $('#rFinish').disabled = !I.station; $('#rOpen').disabled = !u;
+  if (u && !$('#rLabel').value && u.label !== u.id) $('#rLabel').value = u.label;
+}
+
+/* --- console parsing --- */
+const RX = {
+  station: /\b(st-[0-9a-f]{6})\b/, iccid: /"iccid"\s*:\s*"(\d{18,20})"|\bICCID\D{0,6}(89\d{16,18})\b/i, imei: /\bIMEI\D{0,6}(\d{14,15})\b/i,
+  sensorJ: /"sensor"\s*:\s*"(ulp|windsonic)"/, rsrp: /\bRSRP\s*(-\d{2,3})/i, cinr: /\bCINR\s*(-?\d{1,2})/i,
+  prodBanner: /PredictWind Weatherstation Pro\s+(V\d+\.\d+\.\d+\S*)/, testFw: /Test FW\s+(\d+\.\d+\.\d+)|BringUp[_ ]Test\D{0,12}(\d+\.\d+\.\d+)/i
+};
+function extractIdent(line){
+  const I = WZ.ident; let m, ch = false;
+  const set = (k,v) => { if (v && I[k] !== v){ I[k] = v; ch = true; } };
+  if ((m = line.match(RX.station))) set('station', m[1]);
+  if ((m = line.match(RX.iccid))) set('iccid', m[1] || m[2]);
+  if ((m = line.match(RX.imei))) set('imei', m[1]);
+  if ((m = line.match(RX.sensorJ))) set('sensor', m[1]);
+  if ((m = line.match(RX.rsrp))) set('rsrp', m[1]);
+  if ((m = line.match(RX.cinr))) set('cinr', m[1]);
+  if ((m = line.match(RX.prodBanner))) set('prodFw', m[1]);
+  if ((m = line.match(RX.testFw))) set('testFw', m[1] || m[2]);
+  if (ch) renderWizard();
+}
+function setRes(name, r){ name = name.trim(); if (!GX.includes(name)) return; WZ.res[name] = r; WZ.cur = GX.indexOf(name); renderChecks(); }
+function parseLine(line){
+  let m;
+  // bring-up results
+  if ((m = line.match(/^\s*\[(PASS|FAIL|info)\]\s+(.+?)\s*$/))) setRes(m[2], m[1]);
+  else if ((m = line.match(/^==== Test \d+\/\d+ — (.+?): (PASS|FAIL|info)/))) setRes(m[1], m[2]);
+  else if ((m = line.match(/^\s+Test\s+\d+\s+(PASS|FAIL|info)\s+(.+?)(?:\s+\(\d+ ms\))?\s*$/))) setRes(m[2], m[1]);
+  else if ((m = line.match(/^\s+-- skipped Test \d+ \((.+)\) --/))) { if (GX.includes(m[1]) && !WZ.res[m[1]]) { WZ.res[m[1]] = 'skip'; renderChecks(); } }
+  else if ((m = line.match(/^\s+TEST (\d+) \/ \d+ :\s+(.+)$/))) { WZ.cur = +m[1]-1; WZ.running = true; renderChecks(); }
+  if (/== BRING-UP TESTS/.test(line)) { WZ.running = true; WZ.res = {}; WZ.verdict = ''; WZ.rec = {}; renderChecks(); }
+  if ((m = line.match(/^\s+(\d+) run, all PASS\./))) finishTest('PASS');
+  else if ((m = line.match(/^\s+(\d+) FAIL of (\d+) run/))) finishTest('FAIL');
+  // recorded data block
+  if ((m = line.match(/^\s+Battery voltage : ([\d.]+) V/))) WZ.rec.batt = m[1];
+  if ((m = line.match(/^\s+Charge current  : (\d+) mA/))) WZ.rec.chg = m[1];
+  if ((m = line.match(/^\s+BME280\s+: (.+)$/))) WZ.rec.bme = m[1].trim();
+  if ((m = line.match(/^\s+WindSonic warmup: (\d+) ms/))) WZ.rec.warmup = m[1];
+  if ((m = line.match(/^\s+RF signal\s+: (.+)$/))) WZ.rec.rf = m[1].trim();
+  // prompts
+  if ((m = line.match(/^>> NEXT: Test (\d+)\/\d+ — (.+)$/))){
+    WZ.cur = +m[1]-1; renderChecks();
+    if ($('#tAuto').checked) { hidePrompt(); setTimeout(() => sendLine('', '[Enter] run next test').catch(()=>{}), 250); }
+    else showPrompt({kind:'next', q:`Next: test ${m[1]} of 21, ${m[2]}`});
+  } else if ((m = line.match(/^>> (.+?) — press Enter\s*$/))) showPrompt({kind:'enter', q:m[1]});
+  else if (/Pick a start point/.test(line)) {
+    WZ.menuAt = Date.now();
+    if (!WZ.done.flashTest && WZ.step === 'flashTest') wzDone('flashTest', 'ok');
+    if (WZ.pendingStart){ WZ.pendingStart = false; setTimeout(() => sendLine('1', '1 (start all tests)').catch(()=>{}), 400); }
+    else if (WZ.step === 'runTest' && !WZ.running) showPrompt({kind:'menu', q:'The bring-up test is ready.'});
+  }
+}
+function partialPrompt(p){
+  let m; p = p.replace(/\r/g,'');
+  if ((m = p.match(/>> (.+?) \(y\/n\):\s*$/))) return showPrompt({kind:'yn', q:m[1]});
+  if (/^\s*>\s*$/.test(p) && PROMPT.kind === 'next') return;
+  if (/(:|>|\?)\s*$/.test(p.trim()) && p.trim().length < 140 && !PROMPT.kind) showPrompt({kind:'input', q:p.trim()});
+}
+let PROMPT = {};
+function showPrompt(P){
+  PROMPT = P; const el = $('#tPrompt'); el.hidden = false;
+  const btn = (v,l,c='') => `<button class="btn ${c}" data-ans="${esc(v)}">${esc(l)}</button>`;
+  const acts = { yn: btn('y','Yes','pri') + btn('n','No'), enter: btn('','Continue','pri'), next: btn('','Run it','pri') + btn('s','Skip') + btn('p','Repeat previous') + btn('q','Stop'),
+    menu: btn('1','Start all 21 tests','pri') + btn('','Dismiss','x'), input: `<input type="text" id="pIn" class="mono" style="flex:1;min-width:160px">` + btn('__in','Send','pri') }[P.kind] || '';
+  el.innerHTML = `<div class="row"><span class="dot warn"></span><b style="flex:1;min-width:200px">${P.kind==='input'?'The unit is waiting for input:':'The unit asks:'} <span style="font-weight:400">${esc(P.q)}</span></b>${acts}</div>`;
+  if ($('#pIn')) $('#pIn').onkeydown = e => { if (e.key === 'Enter') el.querySelector('[data-ans="__in"]').click(); };
+  if (document.visibilityState !== 'visible' || !$('section[data-view=bringup]').classList.contains('on')) toast('The unit is waiting for an answer (Bring-up tab)', 5000);
+}
+function hidePrompt(){ PROMPT = {}; $('#tPrompt').hidden = true; $('#tPrompt').innerHTML = ''; }
+async function answerPrompt(v){
+  const kind = PROMPT.kind; hidePrompt();
+  if (v === 'x') return;
+  if (v === '__in') v = ($('#pIn')?.value ?? '');
+  if (kind === 'menu' && v === '1') { WZ.res = {}; WZ.verdict = ''; WZ.running = true; renderChecks(); }
+  try { await sendLine(v); } catch(e){ toast(e.message); }
+}
+async function startTests(){
+  WZ.res = {}; WZ.verdict = ''; WZ.rec = {}; WZ.running = true; WZ.cur = -1; renderChecks(); hidePrompt();
+  if (WZ.menuAt && Date.now() - WZ.menuAt < 10*60e3) { await sendLine('1', '1 (start all tests)'); }
+  else { WZ.pendingStart = true; termSys('resetting the unit to reach the test menu'); await serReset(); }
+}
+function finishTest(v){
+  WZ.running = false; WZ.verdict = v; hidePrompt(); renderChecks();
+  termSys(`bring-up finished: ${v === 'PASS' ? 'all pass' : 'FAILED. See the red rows'}`);
+  if (v === 'PASS') wzDone('runTest'); else { WZ.done.runTest = 'fail'; renderWizard(); }
+}
+
+/* --- step 4: bench config over USB --- */
+function renderCfgRes(){ $('#cfResults').innerHTML = WZ.cfgRes.map(r => `<li><span class="nm mono" style="font-size:12.5px">${esc(r.shown)}</span><span class="chip ${r.ok===true?'good':r.ok===false?'bad':''}">${r.ok===true?'Confirmed':r.ok===false?'No reply':'Sending…'}</span></li>`).join(''); }
+async function usbCmd(c, shown){
+  const re = new RegExp("\\[CMD\\]\\s+Received: '\\d+:" + c.replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + "'");
+  const p = waitForLine(re, 7000); await sendLine(c, shown); return !!(await p);
+}
+async function sendConfig(){
+  const cmds = [];
+  if ($('#cfForce').checked) cmds.push(['force=0']);
+  if ($('#cfChem').value) cmds.push(['chem=' + $('#cfChem').value]);
+  if ($('#cfDir').value !== '') cmds.push(['diroffset=' + Math.round(+$('#cfDir').value)]);
+  const ssid = $('#cfSsid').value.trim(), pw = $('#cfPw').value;
+  if (ssid){ if (/\|/.test(ssid + pw)) return toast('The | character is not allowed in WiFi details'); cmds.push([`wificreds=${ssid}|${pw}`, `wificreds=${ssid}|••••`]); }
+  if ($('#cfBackhaul').value) cmds.push(['backhaul=' + $('#cfBackhaul').value]);
+  if ($('#cfSensor').value) cmds.push(['sensor=' + $('#cfSensor').value]);
+  if (!cmds.length) return wzDone('config', 'skip');
+  WZ.cfgRes = cmds.map(([c, s]) => ({ c, shown: s || c, ok: null })); WZ.cfg = {}; renderCfgRes();
+  for (const r of WZ.cfgRes){
+    r.ok = await usbCmd(r.c, r.shown); renderCfgRes();
+    if (r.ok){ const [k, v] = r.c.split('='); WZ.cfg[k] = k === 'wificreds' ? ssid : v; }
+    await sleep(400);
+  }
+  if (WZ.cfgRes.every(r => r.ok)) wzDone('config');
+  else { WZ.done.config = 'fail'; renderWizard(); toast('Some commands got no reply. Is the unit awake in day mode with USB attached?', 6000); }
+}
+
+/* --- step 5: cloud check --- */
+let cloudTimer = 0;
+function cloudStart(){
+  clearInterval(cloudTimer);
+  if (SOURCE !== 'live'){ $('#clState').textContent = 'Connect live data in Setup to check the cloud.'; return; }
+  WZ.cloudT0 = Date.now(); cloudTick(); cloudTimer = setInterval(cloudTick, 20000);
+}
+async function cloudTick(){
+  if (WZ.step !== 'cloud'){ clearInterval(cloudTimer); return; }
+  $('#clState').textContent = 'Checking the sheet…';
+  await loadData(true);
+  const id = WZ.ident.station, u = id && BY[id], want = WZ.ident.prodFw || WZ.expectProd || cfg.latestFw;
+  WZ.cloud = {
+    sheet: !!u, fw: !!u && cmpVer(u.fw, want) === 0, fresh: !!u && u.lastSeen && (Date.now() - u.lastSeen) < 20*60e3,
+    iccid: !!u && !!u.iccid, signal: !!u && u.rsrp != null && u.rsrp > -115, want, u
+  };
+  const mins = Math.round((Date.now() - WZ.cloudT0)/60000);
+  if (WZ.cloud.sheet && WZ.cloud.fw && WZ.cloud.fresh){ clearInterval(cloudTimer); $('#clState').textContent = 'Reporting normally.'; wzDone('cloud'); }
+  else if (mins >= 15){ clearInterval(cloudTimer); $('#clState').textContent = 'Stopped checking after 15 min. Press "Check again" once it has reported.'; }
+  else $('#clState').textContent = `Checking every 20 s · ${mins} min so far`;
+  renderCloud();
+}
+function renderCloud(){
+  const C = WZ.cloud, u = C.u, row = (ok, t, d) => `<li><span class="nm">${t}</span><span class="dt">${d||''}</span><span class="chip ${ok?'good':ok===false?'warn':''}">${ok?'Yes':ok===false?'Not yet':'–'}</span></li>`;
+  const has = 'sheet' in C;
+  $('#clChecks').innerHTML = !WZ.ident.station ? '<li class="faint">The station ID appears once the unit has talked over USB.</li>' :
+    row(has ? C.sheet : null, 'In Fleet Settings', WZ.ident.station) +
+    row(has ? C.fw : null, `Running ${esc(C.want || WZ.ident.prodFw || cfg.latestFw)}`, u ? esc(u.fw) : '') +
+    row(has ? C.fresh : null, 'Reported in the last 20 min', u ? ago(u.lastSeen) : '') +
+    row(has ? C.iccid : null, 'SIM recorded (ICCID)', u?.iccid ? `<span class="mono">${esc(u.iccid)}</span>` : '') +
+    row(has ? C.signal : null, 'Signal usable', u?.rsrp != null ? `RSRP ${u.rsrp} dBm` : '');
+}
+
+function bringupRecord(stage){
+  const res = {}; GX.forEach(n => res[n] = WZ.res[n] || 'not run');
+  const I = Object.assign({}, WZ.ident, { batt: WZ.rec.batt, chg: WZ.rec.chg, warmup: WZ.rec.warmup });
+  const C = WZ.cloud;
+  return { when: new Date().toISOString(), stage, tester: cfg.tester, label: $('#rLabel').value.trim(), deploy: $('#rDeploy').value,
+    verdict: WZ.verdict || 'not run', ident: I, results: res, record: WZ.rec, config: WZ.cfg || {},
+    cloud: 'sheet' in C ? ['sheet','fw','fresh','iccid','signal'].map(k => k + ':' + (C[k] ? 'ok' : 'no')).join(' ') : 'not checked',
+    passed: Object.values(WZ.res).filter(r=>r==='PASS').length, failed: Object.values(WZ.res).filter(r=>r==='FAIL').length,
+    notRun: GX.filter(n => !WZ.res[n] || WZ.res[n]==='skip').length };
+}
+function download(name, text, type='text/plain'){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 2000); }
+async function finishUnit(){
+  const id = WZ.ident.station; if (!id) return;
+  if (SOURCE !== 'live') return toast('Connect live data in Setup first');
+  const msgs = [];
+  try {
+    if (BY[id]) { await getJSON({cmd:'dash_label', station:id, label:$('#rLabel').value.trim(), deploy:$('#rDeploy').value}); msgs.push('name and deployment saved'); }
+    else msgs.push('not in Fleet Settings yet, so the name wasn\'t saved');
+    await getJSON({cmd:'dash_bringup', rec: JSON.stringify(bringupRecord('commissioned'))}); msgs.push('record added to the Bring-up Log tab');
+    $('#rState').textContent = msgs.join(' · ') + '.'; wzDone('finish'); loadData(true);
+  } catch(e){ $('#rState').textContent = 'Failed: ' + e.message; }
+}
+
+/* ===================== setup ===================== */
+function fillSetup(){
+  $('#cEndpoint').value = cfg.endpoint; $('#cToken').value = cfg.token; $('#cRefresh').value = cfg.refreshMin;
+  $$('#cRoute button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === cfg.route));
+  $('#cAioUser').value = cfg.aioUser; $('#cFeed').value = cfg.cmdFeed; $('#cAioKey').value = cfg.aioKey;
+  $('#cLatest').value = cfg.latestFw; $('#cWifiMin').value = cfg.wifiOtaMinFw; $('#cAutoLatest').checked = cfg.autoLatest; $('#cOtaPat').value = cfg.otaPattern;
+  $('#cFlashBaud').value = String(cfg.flashBaud); $('#cQuick').value = cfg.quick; $('#cTester').value = cfg.tester; $('#cEsptool').value = cfg.esptoolUrl;
+  $('#tmQuick').innerHTML = cfg.quick.split(',').map(s=>s.trim()).filter(Boolean).map(c=>`<button class="btn sm mono" data-qc="${esc(c)}">${esc(c)}</button>`).join('');
+}
+function readSetup(){
+  Object.assign(cfg, {
+    endpoint: $('#cEndpoint').value.trim(), token: $('#cToken').value.trim(), refreshMin: Math.max(0, +$('#cRefresh').value || 0),
+    aioUser: $('#cAioUser').value.trim() || DEFAULTS.aioUser, cmdFeed: $('#cFeed').value.trim() || DEFAULTS.cmdFeed, aioKey: $('#cAioKey').value.trim(),
+    latestFw: $('#cLatest').value.trim() || DEFAULTS.latestFw, wifiOtaMinFw: $('#cWifiMin').value.trim() || DEFAULTS.wifiOtaMinFw, autoLatest: $('#cAutoLatest').checked,
+    otaPattern: $('#cOtaPat').value.trim() || DEFAULTS.otaPattern, flashBaud: +$('#cFlashBaud').value,
+    quick: $('#cQuick').value, tester: $('#cTester').value.trim(), esptoolUrl: $('#cEsptool').value.trim() || DEFAULTS.esptoolUrl
+  });
+  saveCfg(); fillSetup(); setRefresh(); fillFwSelects();
+}
+let refreshTimer = 0;
+function setRefresh(){ clearInterval(refreshTimer); if (cfg.refreshMin > 0 && cfg.endpoint) refreshTimer = setInterval(() => { if (document.visibilityState === 'visible') loadData(true); }, cfg.refreshMin*60000); }
+
+/* ===================== events ===================== */
+function showTab(name){ $$('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name)); $$('section[data-view]').forEach(s => s.classList.toggle('on', s.dataset.view === name)); if (name==='unit') renderHistory(); history.replaceState(null, '', '#'+name); }
+function openUnit(id){ CUR = id; $('#uPick').value = id; renderUnit(); showTab('unit'); window.scrollTo(0,0); }
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-open],[data-qa],[data-ua],[data-bulk],[data-mxc],[data-qc]'); if (!t) return;
+  if (t.dataset.open) return openUnit(t.dataset.open);
+  if (t.dataset.qa) return ACT[t.dataset.qa]?.([t.dataset.id]);
+  if (t.dataset.ua) return ACT[t.dataset.ua]?.([CUR]);
+  if (t.dataset.qc) { $('#tmIn').value = t.dataset.qc; return sendTerm(); }
+  if (t.dataset.mxc){ const id = t.dataset.mxc; MXSEL.has(id) ? MXSEL.delete(id) : MXSEL.add(id); return renderMatrix(); }
+  if (t.dataset.bulk){ const ids = [...SEL]; if (t.dataset.bulk === 'clear'){ SEL.clear(); return renderUnitTable(); } return ACT[t.dataset.bulk]?.(ids); }
+});
+document.addEventListener('change', e => {
+  if (e.target.dataset.sel){ e.target.checked ? SEL.add(e.target.dataset.sel) : SEL.delete(e.target.dataset.sel); updateBulk(); }
+  if (e.target.dataset.mxs){ e.target.checked ? MXSEL.add(e.target.dataset.mxs) : MXSEL.delete(e.target.dataset.mxs); renderMatrix(); }
+});
+$$('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+$('#refreshBtn').onclick = () => loadData();
+$('#unitSearch').oninput = renderUnitTable;
+$$('#unitFilter button').forEach(b => b.onclick = () => { unitFilter = b.dataset.f; $$('#unitFilter button').forEach(x => x.setAttribute('aria-pressed', x===b)); renderUnitTable(); });
+$('#clrLog').onclick = () => { CMDLOG = []; store.set(LOG_KEY, CMDLOG); renderCmdLog(); };
+$('#uPick').onchange = e => { CUR = e.target.value; renderUnit(); };
+const stepUnit = d => { const o = [...$('#uPick').options].map(x=>x.value), i = o.indexOf(CUR); CUR = o[(i+d+o.length)%o.length]; $('#uPick').value = CUR; renderUnit(); };
+$('#uPrev').onclick = () => stepUnit(-1); $('#uNext').onclick = () => stepUnit(1);
+$('#hParam').onclick = e => { const b = e.target.closest('button'); if (!b) return; hParam = b.dataset.p; $$('#hParam button').forEach(x=>x.setAttribute('aria-pressed', x===b)); renderHistory(); };
+$$('#hRange button').forEach(b => b.onclick = () => { hRange = +b.dataset.r; $$('#hRange button').forEach(x=>x.setAttribute('aria-pressed', x===b)); renderHistory(); });
+$('#hCmp').onchange = e => { hCmp = e.target.value; renderHistory(); };
+window.addEventListener('resize', () => { clearTimeout(window.__rz); window.__rz = setTimeout(renderHistory, 200); });
+$$('#mxOrient button').forEach(b => b.onclick = () => { mxOrient = b.dataset.o; $$('#mxOrient button').forEach(x=>x.setAttribute('aria-pressed', x===b)); renderMatrix(); });
+$('#mxDiff').onchange = renderMatrix; $('#mxDev').onchange = renderMatrix; $('#mxSearch').oninput = renderMatrix;
+$('#mxSelBehind').onclick = () => { UNITS.filter(u => u.behind && !u.dormant && !u.dev && !u.offline).forEach(u => MXSEL.add(u.id)); renderMatrix(); };
+$('#mxUpd').onclick = () => ACT.update([...MXSEL]);
+// bring-up
+$('#sConnect').onclick = async () => {
+  if (!haveSerial()) return;
+  if (SER.open) return serClose();
+  try { const p = SER.port || await navigator.serial.requestPort(); await serOpen(p); } catch(e){ if (e.name !== 'NotFoundError') toast('Serial: ' + e.message); }
+};
+$('#sBaud').onchange = async () => { if (SER.open){ const p = SER.port; await serClose(true); await serOpen(p); } };
+$('#sAuto').onchange = setSerialUI;
+$('#sReset').onclick = serReset;
+$('#tmSend').onclick = sendTerm;
+$('#tmIn').onkeydown = e => {
+  if (e.key === 'Enter') sendTerm();
+  else if (e.key === 'ArrowUp' && SER.hist.length){ SER.hi = Math.min(SER.hi+1, SER.hist.length-1); $('#tmIn').value = SER.hist[SER.hi]; e.preventDefault(); }
+  else if (e.key === 'ArrowDown'){ SER.hi = Math.max(SER.hi-1, -1); $('#tmIn').value = SER.hi<0 ? '' : SER.hist[SER.hi]; e.preventDefault(); }
+};
+$('#tmClear').onclick = () => { SER.lines = []; $('#term').innerHTML = ''; };
+$('#tmSave').onclick = () => download(`serial-${WZ.ident.station||'log'}-${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.txt`, SER.lines.map(L => new Date(L.t).toISOString()+' '+L.text).join('\n'));
+$('#tmFilter').oninput = termRedraw; $('#tmTs').onchange = termRedraw;
+$$('[data-pick]').forEach(b => b.onclick = () => $('#' + b.dataset.pick).click());
+$('#fTest').onchange = e => { const f = e.target.files[0]; if (f){ FW.files.bringup = f; fillFwSelects(); } };
+$('#fProd').onchange = e => { const f = e.target.files[0]; if (f){ FW.files.prod = f; fillFwSelects(); } };
+$('#flashTest').onclick = () => flashImage('test'); $('#flashProd').onclick = () => flashImage('prod');
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-skip],[data-ans],.step-h'); if (!t) return;
+  if (t.dataset.skip) return wzDone(t.dataset.skip, 'skip');
+  if ('ans' in t.dataset) return answerPrompt(t.dataset.ans);
+  if (t.classList.contains('step-h')) return wzGo(t.parentElement.dataset.step);
+});
+$('#tStart').onclick = startTests;
+$('#tAnyway').onclick = () => { WZ.step = 'flashProd'; renderWizard(); };
+$('#cfSend').onclick = sendConfig;
+$('#clStatus').onclick = async () => { const ok = await usbCmd('status'); toast(ok ? 'Asked the unit to report' : 'No reply from the unit over USB'); };
+$('#clCheck').onclick = () => { WZ.step = 'cloud'; renderWizard(); cloudStart(); };
+$('#rFinish').onclick = finishUnit;
+$('#rReport').onclick = () => { const r = bringupRecord(WZ.done.finish === 'ok' ? 'commissioned' : 'in progress'); r.log = SER.lines.slice(-3000).map(L => new Date(L.t).toISOString()+' '+L.text); download(`commissioning-${WZ.ident.station||'unit'}-${r.when.slice(0,10)}.json`, JSON.stringify(r, null, 2), 'application/json'); };
+$('#rOpen').onclick = () => openUnit(WZ.ident.station);
+$('#rNext').onclick = async () => {
+  if (WZ.ident.station && WZ.done.finish !== 'ok' && !await confirmAction({title:'Start the next unit?', body:'This unit hasn\'t been signed off yet. Download the report first if you want to keep its results.', ok:'Start next unit'})) return;
+  WZ = newWZ(); ['#rLabel','#cfSsid','#cfPw','#cfDir'].forEach(s => $(s).value = ''); $('#rState').textContent = ''; hidePrompt(); renderWizard(); termSys('next unit');
+};
+if (haveSerial()){
+  navigator.serial.addEventListener('disconnect', e => {
+    if (SER.open && (e.target === SER.port)){ SER.open = false; SER.keep = false; setSerialUI(); termSys('unit disconnected (reboot or unplug). Waiting for it to come back'); }
+  });
+  navigator.serial.addEventListener('connect', async e => {
+    if (!$('#sAuto').checked || SER.open || SER.flashing || !SER.lastInfo) return;
+    const j = e.target.getInfo?.() || {};
+    if (j.usbVendorId !== SER.lastInfo.usbVendorId || j.usbProductId !== SER.lastInfo.usbProductId) return;
+    await sleep(400);
+    try { await serOpen(e.target); termSys('reconnected'); } catch(err){ termSys('reconnect failed: ' + err.message); }
+  });
+}
+// setup
+$$('#cRoute button').forEach(b => b.onclick = () => { cfg.route = b.dataset.v; saveCfg(); fillSetup(); });
+$('#cTest').onclick = async () => { readSetup(); $('#cTestOut').textContent = 'Testing…'; try { await getJSON({cmd:'dash_ping'}); $('#cTestOut').textContent = 'Connected.'; await loadData(); } catch(e){ $('#cTestOut').textContent = 'Failed: ' + e.message; } };
+$('#cSave2').onclick = () => { readSetup(); buildUnits(); renderAll(); toast('Saved'); };
+$('#cReset').onclick = async () => { if (await confirmAction({title:'Reset settings to defaults?', body:'Keeps your endpoint, token and AIO key.', ok:'Reset'})){ cfg = Object.assign({}, DEFAULTS, {endpoint:cfg.endpoint, token:cfg.token, aioKey:cfg.aioKey}); saveCfg(); fillSetup(); buildUnits(); renderAll(); } };
+$('#cLink').onclick = async () => { const u = location.origin + location.pathname + '#token=' + encodeURIComponent(cfg.token) + '&endpoint=' + encodeURIComponent(cfg.endpoint); try { await navigator.clipboard.writeText(u); $('#cLinkOut').textContent = 'Copied.'; } catch { $('#cLinkOut').textContent = u; } };
+$('#cForget').onclick = () => { cfg.token = ''; cfg.aioKey = ''; saveCfg(); fillSetup(); toast('Token and AIO key removed from this browser'); loadData(); };
+
+/* ===================== boot ===================== */
+(function init(){
+  const hs = location.hash.replace(/^#/, '');
+  if (hs.includes('token=')){
+    const h = new URLSearchParams(hs); cfg.token = h.get('token') || ''; if (h.get('endpoint')) cfg.endpoint = h.get('endpoint');
+    saveCfg(); history.replaceState(null, '', location.pathname + '#console'); setTimeout(() => toast('This browser is now connected to live data'), 600);
+  }
+  if (!haveSerial()) $('#serialBanner').innerHTML = `<div class="banner">Commissioning needs desktop Chrome or Edge (USB serial). The fleet tabs work everywhere, including your phone.</div>`;
+  fillSetup(); setSerialUI(); fillFwSelects(); renderWizard();
+  const tab = location.hash.slice(1); if (['console','unit','matrix','bringup','setup'].includes(tab)) showTab(tab);
+  loadData().then(checkLatest); loadFirmwareList(); setRefresh();
+})();
+</script>
+</body>
+</html>
