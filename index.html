@@ -147,6 +147,11 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
 .term .q{color:#f0c674}
 .term-card{min-width:0;position:sticky;top:100px}
 .term-card .term{height:calc(100vh - 290px);min-height:360px}
+.pwwrap{display:flex;gap:6px;align-items:stretch}
+.pwwrap input{flex:1;min-width:0}
+.eye{border:1px solid var(--line-2);background:var(--surface);border-radius:var(--r-s);width:36px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ink-2);flex:none}
+.eye:hover{background:var(--surface-2);color:var(--ink)}
+.eye svg{width:18px;height:18px}
 </style>
 </head>
 <body>
@@ -193,6 +198,7 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
       <button class="btn sm" data-bulk="status">Request status</button>
       <button class="btn sm" data-bulk="update">Update firmware</button>
       <button class="btn sm" data-bulk="creds">Push WiFi creds</button>
+      <button class="btn sm" data-bulk="iccid">Request ICCID</button>
       <button class="btn sm" data-bulk="clear">Clear</button></div>
   </div>
 </section>
@@ -381,6 +387,7 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
         <label class="field"><span>Latest firmware</span><input type="text" id="cLatest" class="mono"></label>
         <label class="field"><span>Oldest firmware that can update over WiFi</span><input type="text" id="cWifiMin" class="mono"></label>
       </div>
+      <label class="field"><span>First firmware that answers <span class="mono">iccid</span></span><input type="text" id="cIccidMin" class="mono"></label>
       <label class="inline"><input type="checkbox" id="cAutoLatest"> Check GitHub releases for the latest version on load</label>
       <label class="field"><span>OTA URL pattern (<span class="mono">{v}</span> = version)</span><input type="text" id="cOtaPat" class="mono"></label>
     </div>
@@ -492,7 +499,7 @@ const DEFAULT_CHECKS = [
 ].join('\n');
 const DEFAULTS = {
   endpoint:'https://script.google.com/macros/s/AKfycbxcySVyh-qi_RS4al9aeRdJeT2cls1fgG8pth3qNMKxij1vaMCwVRwQz6l9is5bHV9R/exec', token:'', refreshMin:2, route:'script', aioUser:'Leap_Innovation', cmdFeed:'burns-rock-cmd', aioKey:'',
-  latestFw:'V7.0.1', wifiOtaMinFw:'V6.0.10', autoLatest:true,
+  latestFw:'V7.0.1', wifiOtaMinFw:'V6.0.10', iccidMinFw:'V7.0.2', autoLatest:true,
   otaPattern:'https://github.com/Leap-Innovation/predictwind-firmware-releases/releases/download/{v}/PredictWInd_Weatherstation_Pro_{v}.pws',
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
@@ -505,6 +512,21 @@ const saveCfg = () => store.set(CFG_KEY, cfg);
 /* ===================== helpers ===================== */
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const EYE_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_SHUT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7a9.9 9.9 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+// Add a show/hide button beside every password box under root (idempotent).
+function addEyes(root=document){
+  root.querySelectorAll('input[type=password]:not([data-eye])').forEach(inp => {
+    inp.dataset.eye = '1';
+    const wrap = document.createElement('div'); wrap.className = 'pwwrap';
+    inp.parentNode.insertBefore(wrap, inp); wrap.appendChild(inp);
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'eye'; b.innerHTML = EYE_OPEN;
+    b.title = 'Show password'; b.setAttribute('aria-label', 'Show password'); b.setAttribute('aria-pressed', 'false');
+    b.onclick = () => { const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; b.innerHTML = show ? EYE_SHUT : EYE_OPEN;
+      b.title = show ? 'Hide password' : 'Show password'; b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', String(show)); inp.focus(); };
+    wrap.appendChild(b);
+  });
+}
 const num = v => { if (v === '' || v == null) return null; const n = Number(String(v).replace(/[^\d.\-]/g,'')); return Number.isFinite(n) ? n : null; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function toast(msg, ms=3200){ const t=$('#toast'); t.textContent=msg; t.classList.add('on'); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove('on'), ms); }
@@ -702,6 +724,7 @@ function modal(html, {onOpen}={}){
     m.querySelectorAll('[data-close]').forEach(b => b.onclick = () => close(null));
     m.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => { if (b.disabled) return; close(m.__collect ? m.__collect() : true); });
     bg.onclick = e => { if (e.target === bg) close(null); };
+    addEyes(m);
     onOpen && onOpen(m);
     const first = m.querySelector('input,select,[data-ok]'); first && first.focus();
   });
@@ -766,6 +789,21 @@ const ACT = {
     if (!res) return;
     const n = await sendMany(ids, `wificreds=${res.ssid}|${res.pw}`, 'WiFi creds');
     if (res.upd && n === ids.length){ await sleep(1500); return sendMany(ids, 'wifiupdate=' + otaUrl(cfg.latestFw), 'Firmware update'); }
+  },
+  async iccid(ids){
+    const list = ids.map(id => BY[id]).filter(Boolean), old = list.filter(u => cmpVer(u.fw, cfg.iccidMinFw) < 0);
+    if (old.length === list.length){
+      await modal(`<h2>Request SIM ICCID</h2>
+        <div>${list.length===1 ? esc(list[0].label)+' runs <span class="mono">'+esc(list[0].fw)+'</span>, which' : 'These units run firmware that'} can't report its SIM remotely. That needs firmware <b>${esc(cfg.iccidMinFw)}</b> or newer.</div>
+        <div class="muted" style="margin-top:10px">For now: on the bench, run the bring-up test's <b>Register in sheet</b> step (Bring-up tab). It sends the ICCID straight to Fleet Settings.</div>
+        <div class="acts"><button class="btn pri" data-close>OK</button></div>`);
+      return;
+    }
+    const send = list.filter(u => cmpVer(u.fw, cfg.iccidMinFw) >= 0);
+    if (old.length) toast(`${old.length} unit${old.length===1?'':'s'} skipped: firmware older than ${cfg.iccidMinFw}`, 5000);
+    const n = await sendMany(send.map(u => u.id), 'iccid', 'ICCID request');
+    if (n) toast('Asked for the ICCID. It lands in Fleet Settings when the unit next reports in.', 5000);
+    return n;
   },
   async diroffset(ids){
     const u = BY[ids[0]];
@@ -886,7 +924,7 @@ function renderUnit(){
     ['WiFi network', u.ssid ? esc(u.ssid) : '<span class="faint">none on record</span>'],
     ['WiFi IP / RSSI', nr],
     ['IMEI', u.imei ? `<span class="mono">${esc(u.imei)}</span>` : null],
-    ['SIM ICCID', u.iccid ? `<span class="mono">${esc(u.iccid)}</span>` : '<span class="faint">unknown. Run bring-up or request it.</span>'],
+    ['SIM ICCID', u.iccid ? `<span class="mono">${esc(u.iccid)}</span>` : `<span class="faint">not on record</span> <button class="btn sm" data-ua="iccid">Request</button>`],
     ['Operator', nr],
     ['Serving band', u.band && u.band !== '0' && u.band !== '-1' ? 'B' + esc(u.band) : '<span class="faint">—</span>'],
     ['RSRP', u.rsrp!=null ? `${u.rsrp} dBm ${bar(u.rsrp,-120,-80)}` : null],
@@ -909,9 +947,9 @@ function renderUnit(){
     ['Last update result', u.upd ? esc(u.upd) : null],
     ['Last seen', `${ago(u.lastSeen)} <span class="faint">· ${fmtTime(u.lastSeen)}</span>`]
   ]);
-  const A = [['status','Request status'],['update',`Update to ${cfg.latestFw}`, !u.behind],['creds','Push WiFi creds'],['bandscan','Band scan'],['diroffset','Dir offset'],['backhaul','Backhaul'],['restart','Restart','',1],['storage','Storage','',1],['revert','Revert firmware','',1]];
-  if (u.storage) A.splice(7,1,['unstore','Unpark']);
-  $('#uActions').innerHTML = A.map(([a,l,dis,d]) => `<button class="btn ${d?'danger':''} ${a==='update'&&u.path==='remote'?'pri':''}" data-ua="${a}" ${dis?'disabled title="Already on latest"':''}>${esc(l)}</button>`).join('');
+  const A = [['status','Request status'],['update',`Update to ${cfg.latestFw}`, !u.behind],['creds','Push WiFi creds'],['bandscan','Band scan'],['iccid','Request SIM ICCID', false, false, cmpVer(u.fw, cfg.iccidMinFw) < 0 ? `Needs firmware ${cfg.iccidMinFw}+` : ''],['diroffset','Dir offset'],['backhaul','Backhaul'],['restart','Restart','',1],['storage','Storage','',1],['revert','Revert firmware','',1]];
+  if (u.storage) A.splice(A.findIndex(x => x[0]==='storage'),1,['unstore','Unpark']);
+  $('#uActions').innerHTML = A.map(([a,l,dis,d,tip]) => `<button class="btn ${d?'danger':''} ${a==='update'&&u.path==='remote'?'pri':''}" data-ua="${a}" ${dis?'disabled title="Already on latest"':''} ${tip?`title="${esc(tip)}"`:''}>${esc(l)}${tip?' <span class="faint" style="font-size:11.5px">· '+esc(cfg.iccidMinFw)+'+</span>':''}</button>`).join('');
   $('#uActNote').textContent = (SOURCE==='live' || cfg.route==='aio') ? 'Commands go out on the next wake. Units check the command feed each cycle.' : 'Showing the built-in snapshot. Connect live data in Setup to send commands.';
   // events
   const ev = u.rows.slice(0, 12);
@@ -1455,7 +1493,7 @@ function fillSetup(){
   $('#cEndpoint').value = cfg.endpoint; $('#cToken').value = cfg.token; $('#cRefresh').value = cfg.refreshMin;
   $$('#cRoute button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === cfg.route));
   $('#cAioUser').value = cfg.aioUser; $('#cFeed').value = cfg.cmdFeed; $('#cAioKey').value = cfg.aioKey;
-  $('#cLatest').value = cfg.latestFw; $('#cWifiMin').value = cfg.wifiOtaMinFw; $('#cAutoLatest').checked = cfg.autoLatest; $('#cOtaPat').value = cfg.otaPattern;
+  $('#cLatest').value = cfg.latestFw; $('#cWifiMin').value = cfg.wifiOtaMinFw; $('#cIccidMin').value = cfg.iccidMinFw; $('#cAutoLatest').checked = cfg.autoLatest; $('#cOtaPat').value = cfg.otaPattern;
   $('#cFlashBaud').value = String(cfg.flashBaud); $('#cQuick').value = cfg.quick; $('#cTester').value = cfg.tester; $('#cEsptool').value = cfg.esptoolUrl;
   $('#tmQuick').innerHTML = cfg.quick.split(',').map(s=>s.trim()).filter(Boolean).map(c=>`<button class="btn sm mono" data-qc="${esc(c)}">${esc(c)}</button>`).join('');
 }
@@ -1463,7 +1501,7 @@ function readSetup(){
   Object.assign(cfg, {
     endpoint: $('#cEndpoint').value.trim(), token: $('#cToken').value.trim(), refreshMin: Math.max(0, +$('#cRefresh').value || 0),
     aioUser: $('#cAioUser').value.trim() || DEFAULTS.aioUser, cmdFeed: $('#cFeed').value.trim() || DEFAULTS.cmdFeed, aioKey: $('#cAioKey').value.trim(),
-    latestFw: $('#cLatest').value.trim() || DEFAULTS.latestFw, wifiOtaMinFw: $('#cWifiMin').value.trim() || DEFAULTS.wifiOtaMinFw, autoLatest: $('#cAutoLatest').checked,
+    latestFw: $('#cLatest').value.trim() || DEFAULTS.latestFw, wifiOtaMinFw: $('#cWifiMin').value.trim() || DEFAULTS.wifiOtaMinFw, iccidMinFw: $('#cIccidMin').value.trim() || DEFAULTS.iccidMinFw, autoLatest: $('#cAutoLatest').checked,
     otaPattern: $('#cOtaPat').value.trim() || DEFAULTS.otaPattern, flashBaud: +$('#cFlashBaud').value,
     quick: $('#cQuick').value, tester: $('#cTester').value.trim(), esptoolUrl: $('#cEsptool').value.trim() || DEFAULTS.esptoolUrl
   });
@@ -1572,7 +1610,7 @@ $('#cForget').onclick = () => { cfg.token = ''; cfg.aioKey = ''; saveCfg(); fill
     saveCfg(); history.replaceState(null, '', location.pathname + '#console'); setTimeout(() => toast('This browser is now connected to live data'), 600);
   }
   if (!haveSerial()) $('#serialBanner').innerHTML = `<div class="banner">Commissioning needs desktop Chrome or Edge (USB serial). The fleet tabs work everywhere, including your phone.</div>`;
-  fillSetup(); setSerialUI(); fillFwSelects(); renderWizard();
+  fillSetup(); setSerialUI(); fillFwSelects(); renderWizard(); addEyes();
   const tab = location.hash.slice(1); if (['console','unit','matrix','bringup','setup'].includes(tab)) showTab(tab);
   loadData().then(checkLatest); loadFirmwareList(); setRefresh();
 })();
