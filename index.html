@@ -504,7 +504,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-02 09:46';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-02 09:54';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -1205,14 +1205,17 @@ async function watchWifi(id, t0, why, ssid){
   const draw = (m) => {
     const u = BY[id], T = u?.wtest, got = T && T.t && T.t >= t0 - 60e3 ? T : null;
     const dataNew = u?.wifiDataT && u.wifiDataT >= t0;
-    let res = got ? (got.ok === 1 ? 'ok' : got.ok === 2 ? 'pending' : 'bad') : dataNew ? 'ok' : '';
+    // On firmware that can test, only the unit's own result counts: data may be arriving over a network it already had.
+    let res = got ? (got.ok === 1 ? 'ok' : got.ok === 2 ? 'pending' : 'bad') : (dataNew && !canTest) ? 'ok' : '';
+    const pq = (PEND[id] || []).find(q => /^(wifitest|wificreds)/.test(q.Command));   // still in the command queue?
+    const pqTxt = pq ? qLine(pq, QUEUE.indexOf(pq), '') : '';
     const mins = Math.floor((Date.now() - t0) / 60000);
     m.querySelector('#wwBody').innerHTML = `<ul class="queue">
       ${step('ok', why === 'creds' ? `Sent WiFi details${ssid ? ` for '${esc(ssid)}'` : ''}` : 'Sent the WiFi test')}
-      ${step(res ? 'ok' : 'now', 'Unit picks it up', res ? '' : 'On its next check-in: about a minute by day, up to 5 minutes at night.')}
+      ${step(res ? 'ok' : 'now', pq && !res ? (pq.State === 'queued' ? 'Waiting in the command queue' : 'Sent to the unit') : 'Unit picks it up', res ? '' : pq ? pqTxt : 'On its next check-in: about a minute by day, up to 5 minutes at night.')}
       ${!canTest ? step('', 'No automatic check on this firmware', `${esc(u0.fw)} stores the details but can't test them. Proof comes when data or an update arrives over WiFi. Update to ${esc(cfg.wifiTestMinFw)}+ for an instant check.`)
         : step(res === 'ok' ? 'ok' : res === 'bad' ? 'bad' : res === 'pending' ? 'now' : '', res === 'ok' ? '<span style="color:var(--good)">WiFi works</span>' : res === 'bad' ? '<span style="color:var(--bad)">WiFi check failed</span>' : res === 'pending' ? 'Check deferred' : 'Result',
-          got ? `${esc(got.txt)}${got.ssid ? ` · '${esc(got.ssid)}'` : ''}${got.rssi ? ` · ${got.rssi} dBm` : ''}` : dataNew ? 'Data is arriving over WiFi.' : 'Waiting for the unit\'s result…')}
+          got ? `${esc(got.txt)}${got.ssid ? ` · '${esc(got.ssid)}'` : ''}${got.rssi ? ` · ${got.rssi} dBm` : ''}` : dataNew ? (canTest ? 'Not in yet. Data is arriving over WiFi, so the link the unit already had is working; the test result follows once the unit has run the command.' : 'Data is arriving over WiFi.') : 'Waiting for the unit\'s result…')}
     </ul><div class="faint small" style="margin-top:6px">${res && res !== 'pending' ? 'Done.' : `Checking every 20 s · ${mins} min so far${SOURCE !== 'live' ? ' (needs live data)' : ''}`}</div>`;
     return res && res !== 'pending';
   };
@@ -1482,9 +1485,9 @@ function renderUnit(){
   $('#uWifiChip').innerHTML = wifiChip(u);
   $('#uWifi').innerHTML = kv([
     ['Status', `${esc(W.why)}${W.t ? ` <span class="faint">· ${ago(W.t)}</span>` : ''}`],
-    ['Network on the unit', W.ssid || u.ssid ? `<span class="mono">${esc(W.ssid || u.ssid)}</span>${T?.ssid ? '' : ' <span class="faint">(from the sheet)</span>'}` : '<span class="faint">none</span>'],
+    ['Network on the unit', W.ssid || u.ssid ? `<span class="mono">${esc(W.ssid || u.ssid)}</span>${T?.ssid ? '' : ' <span class="faint">(from the sheet)</span>'}` : `<span class="faint">${W.s === 'proven' ? 'not reported yet. The unit reports the name with its WiFi check' : 'none'}</span>`],
     ['Saved in the sheet', u.wifiRec ? `<span class="mono">${esc(u.wifiRec.ssid)}</span> <span class="faint">· ${u.wifiRec.pw ? 'password saved' : 'no password saved'} · can be copied to other units from Push creds</span>` : '<span class="faint">nothing saved yet. Details pushed from here are saved from now on.</span>'],
-    ['Last check', T ? `${T.ok===1?'<span class="chip good">OK</span>':T.ok===2?'<span class="chip">Pending</span>':'<span class="chip bad">Failed</span>'} ${esc(T.txt)}${T.rssi ? ` · ${T.rssi} dBm` : ''} <span class="faint">· ${ago(T.t)}</span>` : `<span class="faint">${cmpVer(u.fw, cfg.wifiTestMinFw) >= 0 ? 'never run. Press Test WiFi now' : 'needs firmware ' + esc(cfg.wifiTestMinFw) + '+'}</span>`],
+    ['Last check', T ? `${T.ok===1?'<span class="chip good">OK</span>':T.ok===2?'<span class="chip">Pending</span>':'<span class="chip bad">Failed</span>'} ${esc(T.txt)}${T.rssi ? ` · ${T.rssi} dBm` : ''} <span class="faint">· ${ago(T.t)}</span>` : `<span class="faint">${cmpVer(u.fw, cfg.wifiTestMinFw) >= 0 ? ((PEND[u.id] || []).some(q => /^(wifitest|wificreds)/.test(q.Command)) ? 'test is in the command queue, no result yet' : 'never run. Press Test WiFi now') : 'needs firmware ' + esc(cfg.wifiTestMinFw) + '+'}</span>`],
     ['Last data over WiFi', u.wifiDataT ? `${ago(u.wifiDataT)} <span class="faint">· ${fmtTime(u.wifiDataT)}</span>` : '<span class="faint">none in the last few days</span>'],
     ['Unit\'s own WiFi', (() => { const a = unitAp(u); return `<span class="mono">${esc(a.ssid)}</span> · password <span class="mono" data-pw="${esc(a.pass)}">••••••••</span> <span class="link" data-showpw>show</span>${a.pending && a.named ? ' <span class="faint">(name reaches the unit on its next check-in)</span>' : ''}${!a.named ? ` <span class="faint">(${esc(cfg.nameMinFw)}+ uses the unit's name)</span>` : ''}`; })()],
     ['Backhaul setting', u.bh ? esc({cell:'cellular', auto:'auto (WiFi, falling back to cellular)', wifi:'WiFi only'}[u.bh] || u.bh) : '<span class="faint">not reported yet</span>'],
