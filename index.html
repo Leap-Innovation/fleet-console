@@ -504,7 +504,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-02 09:54';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-02 10:14';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -869,7 +869,8 @@ async function sendCommand(station, c, from){
     if (cfg.route === 'script'){
       if (!cfg.endpoint || !cfg.token) throw new Error('Connect live data in Admin to send commands');
       const j = await getJSON(from ? {cmd:'dash_send', station, command: c, from} : {cmd:'dash_send', station, command: c}); entry.ok = true;
-      entry.msg = j.state === 'queued' ? 'queued #' + j.id : 'sent via ' + j.feed;
+      entry.dup = j.state === 'duplicate';
+      entry.msg = entry.dup ? 'already in the queue (#' + j.id + '), not sent again' : j.state === 'queued' ? 'queued #' + j.id : 'sent via ' + j.feed;
       refreshQueue();
     } else {
       if (from) throw new Error('Copying a network needs the live script connection');
@@ -884,14 +885,18 @@ async function sendCommand(station, c, from){
   return entry;
 }
 async function sendMany(ids, c, label, from){
-  let ok = 0;
+  let ok = 0, dup = 0;
   for (let i=0;i<ids.length;i++){
     toast(`${label}: ${i+1}/${ids.length} · ${BY[ids[i]]?.label || ids[i]}`, 8000);
     const r = await sendCommand(ids[i], typeof c === 'function' ? c(ids[i]) : c, from);
-    if (r.ok) ok++; else { toast(`Stopped: ${r.msg}`, 6000); return ok; }
+    if (r.ok) { ok++; if (r.dup) dup++; } else { toast(`Stopped: ${r.msg}`, 6000); return ok; }
     if (i < ids.length-1) await sleep(1300);
   }
-  toast(`${label}: sent to ${ok} unit${ok===1?'':'s'}`);
+  // A command identical to one still waiting for the same unit is not queued twice (the script refuses it).
+  const sent = ok - dup;
+  toast(dup === 0 ? `${label}: sent to ${ok} unit${ok===1?'':'s'}`
+    : sent === 0 ? `${label}: already in the queue${ids.length === 1 ? '' : ' for all ' + dup}, not sent again`
+    : `${label}: sent to ${sent}, already queued for ${dup}`, dup ? 6000 : undefined);
   return ok;
 }
 
