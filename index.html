@@ -504,7 +504,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-02 09:28';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-02 09:37';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -852,7 +852,7 @@ async function refreshQueue(){
   try { const j = await getJSON({cmd:'dash_queue'}); DATA.queue = j.queue; buildQueue(); renderCmdLog(); renderUnitTable(); if (typeof CUR !== 'undefined' && CUR && BY[CUR]) renderPending(CUR); } catch(e){}
 }
 const Q_STATE = { queued:['warn','Queued - waiting its turn'], sent:['warn','Sent - waiting for the unit to confirm'], delivered:['good','Delivered'],
-  unconfirmed:['','Sent, not confirmed (firmware older than V7.4.1 cannot confirm)'], expired:['bad','No confirmation - expired'], cancelled:['','Cancelled'] };
+  unconfirmed:['','Sent, not confirmed (firmware older than V7.4.1 can\'t confirm)'], expired:['bad','No confirmation - expired'], cancelled:['','Cancelled'] };
 function renderPending(id){
   const el = $('#uActNote'); if (!el) return;
   const p = PEND[id] || [];
@@ -962,7 +962,6 @@ const ACT = {
   async creds(ids){
     const pre = ids.length === 1 ? (BY[ids[0]].ssid || '') : '';
     // Units with a network saved in the sheet, to copy from: proven ones first.
-    const wifiWord = x => ({proven:'working', fail:'failing', pending:'check pending', untested:'not proven yet'}[x.wifi?.s] || 'not proven yet');
     const srcs = (SOURCE === 'live' && cfg.route === 'script') ? UNITS.filter(x => x.wifiRec && x.wifiRec.ssid && !(ids.length === 1 && x.id === ids[0]))
       .sort((a,b) => (b.wifi?.s === 'proven') - (a.wifi?.s === 'proven') || a.label.localeCompare(b.label)) : [];
     const res = await modal(`<h2>Push WiFi credentials</h2>
@@ -1296,14 +1295,35 @@ function renderConsole(){
   $('#queue').innerHTML = (qHtml || simItem || snzLine) ? qHtml + simItem + snzLine : '<div class="empty">Nothing needs attention.</div>';
   renderUnitTable(); renderCmdLog();
 }
+const wifiWord = x => ({proven:'working', fail:'failing', pending:'check pending', untested:'not proven yet', none:'none'}[x.wifi?.s] || (x.wifi?.s ? 'not proven yet' : ''));
+// One line of timing for a queue row: when it went out, or how long until it does.
+const Q_SLOT_S = 420, Q_ACK_FW = 'V7.4.1';
+function qLine(q, ix, txt){
+  const canAck = q.Station !== 'ALL' && BY[q.Station] && cmpVer(BY[q.Station].fw, Q_ACK_FW) >= 0;
+  const tries = Number(q.Tries) > 1 ? ` · try ${esc(q.Tries)}` : '';
+  if (q.State === 'sent'){
+    const t = parseTs(q['Last sent']) || parseTs(q.Created);
+    return `Sent ${esc(ago(t))} · ${canAck ? 'waiting for the unit to confirm' : 'this firmware can\'t confirm, so the queue moves on once the unit has reported (7 min at most)'}${tries}`;
+  }
+  if (q.State === 'queued'){
+    // Rows are newest first and go out oldest first, so everything queued below this row is ahead of it.
+    const ahead = QUEUE.slice(ix + 1).filter(x => x.State === 'queued').length;
+    const fl = QUEUE.find(x => x.State === 'sent');
+    const flLeft = fl ? Math.max(0, Q_SLOT_S - ((NOW || Date.now()) - (parseTs(fl['Last sent']) || parseTs(fl.Created) || 0)) / 1000) : 0;
+    const max = Math.ceil((flLeft + ahead * Q_SLOT_S) / 60);
+    return `Queued ${esc(ago(parseTs(q.Created)))} · ${ahead + (fl ? 1 : 0) === 0 ? 'goes out within a minute' : `${ahead + (fl ? 1 : 0)} ahead of it, should go out within ${max} min`}${q.Note ? ` · ${esc(q.Note)}` : ''}`;
+  }
+  const fin = parseTs(q.Finished);
+  return `${esc(txt)}${fin ? ' · ' + esc(ago(fin)) : ''}${q.State === 'expired' && q.Note ? ` · ${esc(q.Note)}` : ''}${q.State === 'unconfirmed' && /nothing heard/.test(q.Note || '') ? ' · nothing heard from the unit since' : ''}`;
+}
 function renderCmdLog(){
   if (SOURCE === 'live' && DATA?.queue){
     $('#clrLog').hidden = true;
-    $('#cmdlog').innerHTML = QUEUE.length ? QUEUE.slice(0,15).map(q => { const [cls, txt] = Q_STATE[q.State] || ['', q.State];
+    $('#cmdlog').innerHTML = QUEUE.length ? QUEUE.slice(0,15).map((q, ix) => { const [cls, txt] = Q_STATE[q.State] || ['', q.State];
       const live = q.State === 'queued' || q.State === 'sent';
       return `<li><span class="dot ${cls}"></span><div class="body">
         <div><b>${esc(q.Station === 'ALL' ? 'All units' : (BY[q.Station]?.label || q.Station))}</b> <span class="mono">${esc(q.Command.length>60?q.Command.slice(0,60)+'…':q.Command)}</span></div>
-        <div class="d">${esc(ago(parseTs(q.Created)))} · ${esc(txt)}${Number(q.Tries) > 1 ? ` · try ${esc(q.Tries)}` : ''}${q.Note ? ` · ${esc(q.Note)}` : ''}</div></div>
+        <div class="d">${qLine(q, ix, txt)}</div></div>
         ${live ? `<div class="row"><button class="btn sm" data-qcancel="${esc(q.ID)}">Cancel</button></div>` : ''}</li>`; }).join('')
       : '<div class="empty">No commands yet.</div>';
     $('#cmdlog').querySelectorAll('[data-qcancel]').forEach(b => b.onclick = async () => {
@@ -1779,6 +1799,8 @@ const FIELDS = [
   {k:'sensor', t:'Sensor', get:u=>u.sensor},
   {k:'doff', t:'Dir offset °', get:u=>u.diroff},
   {k:'ssid', t:'WiFi SSID', get:u=>u.wifi?.ssid || u.ssid},
+  {k:'wifist', t:'WiFi state', get:u=>wifiWord(u)},
+  {k:'wifirec', t:'WiFi saved in sheet', get:u=>u.wifiRec ? u.wifiRec.ssid + (u.wifiRec.pw ? ' + password' : ' (no password)') : ''},
   {k:'wifi', t:'WiFi', get:u=>WIFI_UI[u.wifi.s][1].replace(/^WiFi /,''), flagIf:u=>u.wifi.s==='fail'},
   {k:'iccid', t:'ICCID', get:u=>u.iccid, mono:true},
   {k:'upd', t:'Last update', get:u=>u.upd, flagIf:u=>u.credsFailing}
