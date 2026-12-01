@@ -557,7 +557,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-02 07:30';   // bump on every published change - shown in the header
+const BUILD = '2026-12-02 08:10';   // bump on every published change - shown in the header
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -922,8 +922,8 @@ async function sendMany(ids, c, label){
 const KEEP_OPEN = Symbol('keep');   // a __collect() that returns this keeps the dialog open (validation error shown)
 function modal(html, {onOpen}={}){
   return new Promise(res => {
-    const bg = $('#modalBg'), m = $('#modal'); m.innerHTML = html; bg.classList.add('on');
-    const close = v => { bg.classList.remove('on'); m.innerHTML=''; document.removeEventListener('keydown', key); res(v); };
+    const bg = $('#modalBg'), m = $('#modal'); m.__collect = null; m.innerHTML = html; bg.classList.add('on');   // the #modal element is reused: clear the last dialog's collector
+    const close = v => { bg.classList.remove('on'); m.innerHTML=''; m.__collect = null; document.removeEventListener('keydown', key); res(v); };
     const key = e => { if (e.key === 'Escape') close(null); };
     document.addEventListener('keydown', key);
     m.querySelectorAll('[data-close]').forEach(b => b.onclick = () => close(null));
