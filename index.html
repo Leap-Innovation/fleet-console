@@ -224,6 +224,9 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
     <div class="row" id="uActions"></div>
     <div class="faint" style="margin-top:8px;font-size:12.5px" id="uActNote"></div>
   </div>
+  <div class="card"><div class="row" style="margin-bottom:10px"><h2 style="margin:0">WiFi</h2><span id="uWifiChip"></span><span class="sp"></span>
+    <button class="btn sm" data-ua="wifitest">Test WiFi now</button><button class="btn sm" data-ua="creds">Push WiFi creds</button><button class="btn sm" data-ua="backhaul">Backhaul</button></div>
+    <dl class="kv" id="uWifi"></dl></div>
   <div class="grid g2">
     <div class="card"><h2>Connectivity</h2><dl class="kv" id="uConn"></dl></div>
     <div class="card"><h2>Diagnostics</h2><dl class="kv" id="uDiag"></dl></div>
@@ -411,6 +414,7 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
         <label class="field"><span>Oldest firmware that can update over WiFi</span><input type="text" id="cWifiMin" class="mono"></label>
       </div>
       <label class="field"><span>First firmware that answers <span class="mono">iccid</span></span><input type="text" id="cIccidMin" class="mono"></label>
+      <label class="field"><span>First firmware that answers <span class="mono">wifitest</span></span><input type="text" id="cWifiTestMin" class="mono"></label>
       <label class="inline"><input type="checkbox" id="cAutoLatest"> Check GitHub releases for the latest version on load</label>
       <label class="field"><span>OTA URL pattern (<span class="mono">{v}</span> = version)</span><input type="text" id="cOtaPat" class="mono"></label>
     </div>
@@ -536,7 +540,7 @@ const DEFAULT_CHECKS = [
 ].join('\n');
 const DEFAULTS = {
   endpoint:'https://script.google.com/macros/s/AKfycbxcySVyh-qi_RS4al9aeRdJeT2cls1fgG8pth3qNMKxij1vaMCwVRwQz6l9is5bHV9R/exec', token:'', refreshMin:2, route:'script', aioUser:'Leap_Innovation', cmdFeed:'burns-rock-cmd', aioKey:'',
-  latestFw:'V7.0.1', wifiOtaMinFw:'V6.0.10', iccidMinFw:'V7.0.2', autoLatest:true,
+  latestFw:'V7.0.1', wifiOtaMinFw:'V6.0.10', iccidMinFw:'V7.1.0', wifiTestMinFw:'V7.2.0', autoLatest:true,
   otaPattern:'https://github.com/Leap-Innovation/predictwind-firmware-releases/releases/download/{v}/PredictWInd_Weatherstation_Pro_{v}.pws',
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
@@ -544,6 +548,7 @@ const DEFAULTS = {
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
+if (cfg.iccidMinFw === 'V7.0.2') cfg.iccidMinFw = 'V7.1.0';   // the iccid command shipped in V7.1.0
 const saveCfg = () => store.set(CFG_KEY, cfg);
 
 /* ===================== helpers ===================== */
@@ -598,6 +603,7 @@ function buildUnits(){
   const S = tableObjs(DATA.settings), ST = tableObjs(DATA.status), FN = tableObjs(DATA.fleetNow);
   const fn = {}; FN.forEach(r => fn[r.Station] = r);
   const LW = {}; tableObjs(DATA.lastWind).forEach(r => { r._t = parseTs(r['Timestamp (NZT)'] || r.Timestamp); LW[r.Station] = r; });
+  const LWF = {}; tableObjs(DATA.lastWifi).forEach(r => { LWF[r.Station] = parseTs(r.Timestamp); });
   STATUS_BY = {};
   for (const r of ST){ r._t = parseTs(r.Timestamp); (STATUS_BY[r.Station] ||= []).push(r); }
   Object.values(STATUS_BY).forEach(a => a.sort((x,y)=>(y._t||0)-(x._t||0)));
@@ -627,6 +633,9 @@ function buildUnits(){
       charging: full.Charging || '', fault: full.Fault || '', reset: full.Reset || any.Reset || '', crumb: crumbRow.Crumb || '',
       uptime: num(full['Uptime s']), pchg: num(full['Peak chg mA']), pload: num(full['Peak load mA']), sun: num(full['Sun °']),
       eco: num(full['ECO on V']), surv: num(full['Surv on V']), svn: full['Modem SVN'] || '',
+      wifiDataT: LWF[s.Station] || (w && /wifi/i.test(w.Source||'') ? w._t : null),
+      bh: full.Backhaul || '', wfail: num(full['WiFi fails']),
+      wtest: (() => { const r = rows.find(x => x['WiFi test']); if (!r) return null; const t = r['WiFi test']; return { t: r._t, ok: /^✓/.test(t) ? 1 : /^…/.test(t) ? 2 : 0, txt: t.replace(/^[✓✗…]\s*/, ''), ssid: r['WiFi SSID'] || '', rssi: num(r['WiFi RSSI']) }; })(),
       wind: w ? { t: w._t, spd: num(w['Avg Speed (kt)']), gust: num(w['Peak Gust (kt)']), dir: num(w['Direction (°)']), valid: num(w['Valid Samples']), src: w.Source || '' } : null
     };
     u.dev = /prototype|dev\b|retired/i.test(u.deploy);
@@ -639,6 +648,7 @@ function buildUnits(){
     u.behind = cmpVer(fw, latest) < 0;
     u.credsFailing = /could not join|no creds|auth|wrong pass/i.test(u.upd);
     u.otaProven = /^(ok|installing)/i.test(u.upd);
+    u.wifi = wifiStateOf(u);
     u.path = updatePath(u);
     u.issues = issuesFor(u);
     u.sev = Math.max(-1, ...u.issues.map(i=>i.sev));
@@ -647,13 +657,29 @@ function buildUnits(){
   BY = {}; UNITS.forEach(u => BY[u.id] = u);
 }
 
+// WiFi evidence, strongest first: data actually delivered over WiFi, then the unit's own check (V7.2.0+).
+function wifiStateOf(u){
+  const T = u.wtest, dataT = u.wifiDataT, recentData = dataT && (NOW - dataT) < 48*36e5;
+  const failNewer = T && T.ok === 0 && (!dataT || T.t > dataT);
+  if (failNewer) return { s:'fail', why: T.txt, t: T.t, ssid: T.ssid, rssi: T.rssi };
+  if (T && T.ok === 2 && (!dataT || T.t > dataT)) return { s:'pending', why: T.txt, t: T.t, ssid: T.ssid };
+  if (recentData) return { s:'proven', why: 'data arriving over WiFi', t: dataT, ssid: (T && T.ssid) || u.ssid };
+  if (T && T.ok === 1) return { s:'proven', why: T.txt, t: T.t, ssid: T.ssid, rssi: T.rssi };
+  if ((u.bh === 'auto' || u.bh === 'wifi') && (u.wfail ?? 0) > 0) return { s:'fail', why: `${u.wfail} WiFi misses in a row`, t: u.full?._t };
+  if (u.credsFailing) return { s:'fail', why: u.upd, t: null, ssid: u.ssid };
+  if (u.otaProven) return { s:'proven', why: 'last firmware update came over WiFi', t: null, ssid: u.ssid };
+  if (u.ssid) return { s:'untested', why: 'network on record, not proven yet', ssid: u.ssid };
+  return { s:'none', why: 'no WiFi set up' };
+}
+const WIFI_UI = { proven:['good','WiFi proven'], fail:['bad','WiFi failing'], pending:['','WiFi check pending'], untested:['warn','WiFi untested'], none:['','No WiFi'] };
+const wifiChip = u => `<span class="chip ${WIFI_UI[u.wifi.s][0]}">${WIFI_UI[u.wifi.s][1]}</span>`;
 function updatePath(u){
   if (u.dormant) return 'dormant';
   if (u.offline) return 'offline';
   if (!u.behind) return 'current';
   if (cmpVer(u.fw, cfg.wifiOtaMinFw) < 0) return 'visit';
   if (u.battV != null && u.battV < (HOLD_V[u.chem] || 3.25)) return 'hold';
-  if (u.credsFailing || (!u.ssid && !u.otaProven)) return 'creds';
+  if (u.wifi?.s === 'fail' || (u.wifi?.s !== 'proven' && !u.ssid)) return 'creds';
   return 'remote';
 }
 const PATHS = {
@@ -679,7 +705,9 @@ function issuesFor(u){
       hold:[1,'Update on hold', `${u.fw}; battery ${u.battV?.toFixed(2)} V is too low to update safely`],
       visit:[2,'Needs USB update', `${u.fw} is older than ${cfg.wifiOtaMinFw} and can't update over the air`] }[u.path];
     if (m) add(...m);
-  } else if (u.credsFailing) add(1, 'WiFi update failed', u.upd, [['creds','Push creds']]);
+  }
+  if (u.wifi.s === 'fail') add(2, 'WiFi failing', `${u.wifi.why}${u.wifi.ssid ? ` · '${u.wifi.ssid}'` : ''}${u.wifi.t ? ` · ${ago(u.wifi.t)}` : ''}`, [['creds','Push creds'], ['wifitest','Test']]);
+  else if (u.wifi.s === 'pending') add(0, 'WiFi check pending', u.wifi.why);
   if (/probation/i.test(u.upd)) add(0, 'Update on probation', 'New firmware is running on probation. Check it reports normally after the next reboot.', [['status','Status']]);
   if (u.rsrp != null && u.rsrp < -110 && !u.offline) add(1, 'Weak signal', `RSRP ${u.rsrp} dBm`, [['bandscan','Band scan']]);
   if ((u.txf ?? 0) >= 5) add(1, 'Transmit failures', `${u.txf} failed sends recently`);
@@ -730,7 +758,7 @@ async function checkLatest(){
 let CMDLOG = store.get(LOG_KEY, []);
 const RISKY = { restart:'Reboots the unit. It will be offline for about a minute.', 'store=1':'Parks the unit in STORAGE: radio-dark until sun or a magnet wakes it. You cannot reach it remotely until then.', 'otarevert=1':'Rolls the unit back to its previous firmware and reboots it.' };
 async function sendCommand(station, c){
-  const entry = { t: Date.now(), station, c: c.replace(/(wificreds=[^|]*\|).*/, '$1••••'), ok:false, msg:'' };
+  const entry = { t: Date.now(), station, c: c.replace(/((?:wificreds|wifiget)=[^|]*\|)[^|]*/, '$1••••'), ok:false, msg:'' };
   try {
     if (cfg.route === 'script'){
       if (!cfg.endpoint || !cfg.token) throw new Error('Connect live data in Setup to send commands');
@@ -816,10 +844,12 @@ const ACT = {
     const pre = ids.length === 1 ? (BY[ids[0]].ssid || '') : '';
     const res = await modal(`<h2>Push WiFi credentials</h2>
       <div class="muted">To ${ids.length===1 ? esc(BY[ids[0]].label) : ids.length+' units'}. The password travels in plain text on the command feed, so use a guest or IoT network.</div>
+      <div class="faint small" style="margin-top:6px">Check the network name exactly (it's case-sensitive and must be a 2.4 GHz network). All units share one command feed that keeps only the latest command, so send one thing at a time and wait for the result before the next.</div>
       <div class="stack" style="margin-top:12px">
         <label class="field"><span>Network (SSID)</span><input type="text" id="mSsid" value="${esc(pre)}" maxlength="32"></label>
         <label class="field"><span>Password</span><input type="password" id="mPw" maxlength="63"></label>
-        <label class="inline"><input type="checkbox" id="mThenUpd"> Then send the firmware update</label>
+        <label class="inline"><input type="checkbox" id="mThenUpd"> Then update the firmware over this WiFi</label>
+        <div class="faint small">The update goes as one self-contained command (<span class="mono">wifiget</span>, network + password + file), so it still works if the stored details didn't land first.</div>
         <div id="mErr" class="faint"></div>
       </div>
       <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-ok disabled>Send</button></div>`,
@@ -830,22 +860,42 @@ const ACT = {
         m.__collect = () => ({ssid:s.value.trim(), pw:p.value, upd:m.querySelector('#mThenUpd').checked});
       }});
     if (!res) return;
+    const t0 = Date.now();
     const n = await sendMany(ids, `wificreds=${res.ssid}|${res.pw}`, 'WiFi creds');
-    if (res.upd && n === ids.length){ await sleep(1500); return sendMany(ids, 'wifiupdate=' + otaUrl(cfg.latestFw), 'Firmware update'); }
+    if (res.upd && n === ids.length){
+      // The shared command feed keeps only its latest value, so give each unit time to collect the creds,
+      // then send ONE self-contained update command (wifiget = network + password + file, like the hotspot method).
+      for (let s = 20; s > 0; s--) { toast(`Waiting ${s} s so the unit can collect the WiFi details before the update…`, 1500); await sleep(1000); }
+      await sendMany(ids, `wifiget=${res.ssid}|${res.pw}|${otaUrl(cfg.latestFw)}`, 'Firmware update over WiFi');
+    }
+    if (n && ids.length === 1) watchWifi(ids[0], t0, 'creds', res.ssid);
   },
   async iccid(ids){
     const list = ids.map(id => BY[id]).filter(Boolean), old = list.filter(u => cmpVer(u.fw, cfg.iccidMinFw) < 0);
     if (old.length === list.length){
       await modal(`<h2>Request SIM ICCID</h2>
         <div>${list.length===1 ? esc(list[0].label)+' runs <span class="mono">'+esc(list[0].fw)+'</span>, which' : 'These units run firmware that'} can't report its SIM remotely. That needs firmware <b>${esc(cfg.iccidMinFw)}</b> or newer.</div>
-        <div class="muted" style="margin-top:10px">For now: on the bench, run the bring-up test's <b>Register in sheet</b> step (Bring-up tab). It sends the ICCID straight to Fleet Settings.</div>
+        <div class="muted" style="margin-top:10px">Update it to ${esc(cfg.iccidMinFw)} or newer, then ask again. Or, on the bench, run the bring-up test's <b>Register in sheet</b> step (Bring-up tab), which sends the ICCID straight to Fleet Settings.</div>
         <div class="acts"><button class="btn pri" data-close>OK</button></div>`);
       return;
     }
     const send = list.filter(u => cmpVer(u.fw, cfg.iccidMinFw) >= 0);
     if (old.length) toast(`${old.length} unit${old.length===1?'':'s'} skipped: firmware older than ${cfg.iccidMinFw}`, 5000);
     const n = await sendMany(send.map(u => u.id), 'iccid', 'ICCID request');
-    if (n) toast('Asked for the ICCID. It lands in Fleet Settings when the unit next reports in.', 5000);
+    if (n) toast('Asked for the ICCID. It lands in Fleet Settings on the unit\'s next cellular wake (WiFi-backhaul wakes skip it).', 6000);
+    return n;
+  },
+  async wifitest(ids){
+    const list = ids.map(id => BY[id]).filter(Boolean), ok = list.filter(u => cmpVer(u.fw, cfg.wifiTestMinFw) >= 0);
+    if (!ok.length){
+      await modal(`<h2>Test WiFi</h2><div>${list.length===1 ? esc(list[0].label)+' runs <span class="mono">'+esc(list[0].fw)+'</span>, which' : 'These units run firmware that'} can't test WiFi on request. That needs firmware <b>${esc(cfg.wifiTestMinFw)}</b> or newer.</div>
+        <div class="muted" style="margin-top:10px">Until then, proof comes from the unit itself: data arriving over WiFi (backhaul auto or WiFi), or a firmware update over WiFi succeeding.</div>
+        <div class="acts"><button class="btn pri" data-close>OK</button></div>`);
+      return;
+    }
+    if (ok.length < list.length) toast(`${list.length-ok.length} skipped: firmware older than ${cfg.wifiTestMinFw}`, 5000);
+    const t0 = Date.now(), n = await sendMany(ok.map(u => u.id), 'wifitest', 'WiFi test');
+    if (n && ok.length === 1) watchWifi(ok[0].id, t0, 'test');
     return n;
   },
   async diroffset(ids){
@@ -866,6 +916,35 @@ const ACT = {
     return sendMany(ids, 'backhaul=' + r, 'Backhaul');
   }
 };
+
+/* --- follow a WiFi check through to its result --- */
+async function watchWifi(id, t0, why, ssid){
+  const u0 = BY[id]; if (!u0) return;
+  const canTest = cmpVer(u0.fw, cfg.wifiTestMinFw) >= 0;
+  let stop = false, timer = 0;
+  const step = (st, t, d='') => `<li><span class="dot ${st==='ok'?'good':st==='bad'?'bad':st==='now'?'warn':''}"></span><div class="body"><div class="t">${t}</div>${d?`<div class="d">${d}</div>`:''}</div></li>`;
+  const draw = (m) => {
+    const u = BY[id], T = u?.wtest, got = T && T.t && T.t >= t0 - 60e3 ? T : null;
+    const dataNew = u?.wifiDataT && u.wifiDataT >= t0;
+    let res = got ? (got.ok === 1 ? 'ok' : got.ok === 2 ? 'pending' : 'bad') : dataNew ? 'ok' : '';
+    const mins = Math.floor((Date.now() - t0) / 60000);
+    m.querySelector('#wwBody').innerHTML = `<ul class="queue">
+      ${step('ok', why === 'creds' ? `Sent WiFi details${ssid ? ` for '${esc(ssid)}'` : ''}` : 'Sent the WiFi test')}
+      ${step(res ? 'ok' : 'now', 'Unit picks it up', res ? '' : 'On its next check-in: about a minute by day, up to 5 minutes at night.')}
+      ${!canTest ? step('', 'No automatic check on this firmware', `${esc(u0.fw)} stores the details but can't test them. Proof comes when data or an update arrives over WiFi. Update to ${esc(cfg.wifiTestMinFw)}+ for an instant check.`)
+        : step(res === 'ok' ? 'ok' : res === 'bad' ? 'bad' : res === 'pending' ? 'now' : '', res === 'ok' ? '<span style="color:var(--good)">WiFi works</span>' : res === 'bad' ? '<span style="color:var(--bad)">WiFi check failed</span>' : res === 'pending' ? 'Check deferred' : 'Result',
+          got ? `${esc(got.txt)}${got.ssid ? ` · '${esc(got.ssid)}'` : ''}${got.rssi ? ` · ${got.rssi} dBm` : ''}` : dataNew ? 'Data is arriving over WiFi.' : 'Waiting for the unit\'s result…')}
+    </ul><div class="faint small" style="margin-top:6px">${res && res !== 'pending' ? 'Done.' : `Checking every 20 s · ${mins} min so far${SOURCE !== 'live' ? ' (needs live data)' : ''}`}</div>`;
+    return res && res !== 'pending';
+  };
+  modal(`<h2>WiFi check · ${esc(u0.label)}</h2><div id="wwBody"></div><div class="acts"><button class="btn" data-close>Close</button></div>`,
+    { onOpen: async m => {
+      draw(m);
+      const tick = async () => { if (stop || !document.body.contains(m) || !m.querySelector('#wwBody')) { clearInterval(timer); return; }
+        if (SOURCE === 'live') await loadData(true); if (!m.querySelector('#wwBody')) return; if (draw(m) || Date.now() - t0 > 20*60e3) clearInterval(timer); };
+      timer = setInterval(tick, 20000);
+    } }).then(() => { stop = true; clearInterval(timer); });
+}
 
 /* ===================== render: console ===================== */
 let unitFilter = 'all', SEL = new Set();
@@ -895,9 +974,13 @@ function renderConsole(){
   b.onclick = () => ACT.update(ready.map(u=>u.id));
   // queue
   const q = UNITS.flatMap(u => u.issues.filter(i => i.sev >= 1 || (i.sev===0 && !u.dormant))).sort((a,b)=>b.sev-a.sev || a.u.label.localeCompare(b.u.label));
-  $('#queue').innerHTML = q.length ? q.map((i,ix) => `<li><span class="dot ${sevCls(i.sev)}"></span><div class="body">
+  const noSim = active.filter(u => !u.iccid && !u.offline), simOk = noSim.filter(u => cmpVer(u.fw, cfg.iccidMinFw) >= 0);
+  const simItem = noSim.length ? `<li><span class="dot"></span><div class="body"><div><span class="t">SIM ICCID not on record</span> <span class="muted">· ${noSim.length} unit${noSim.length===1?'':'s'}</span></div>
+      <div class="d">${esc(noSim.map(u=>u.label).join(', '))}. ${simOk.length ? `${simOk.length} can report it now (firmware ${esc(cfg.iccidMinFw)}+).` : `They need firmware ${esc(cfg.iccidMinFw)}+ to report it remotely, or the bring-up test on the bench.`}</div></div>
+      <div class="row"><button class="btn sm" data-iccids="${noSim.map(u=>u.id).join(',')}">${simOk.length ? `Request from ${simOk.length}` : 'How?'}</button></div></li>` : '';
+  $('#queue').innerHTML = (q.length || simItem) ? (q.map((i,ix) => `<li><span class="dot ${sevCls(i.sev)}"></span><div class="body">
       <div><span class="link t" data-open="${i.u.id}">${esc(i.u.label)}</span> <span class="muted">· ${esc(i.title)}</span></div><div class="d">${esc(i.detail||'')}</div></div>
-      <div class="row">${i.actions.map(([a,l])=>`<button class="btn sm" data-qa="${a}" data-id="${i.u.id}">${esc(l)}</button>`).join('')}</div></li>`).join('')
+      <div class="row">${i.actions.map(([a,l])=>`<button class="btn sm" data-qa="${a}" data-id="${i.u.id}">${esc(l)}</button>`).join('')}</div></li>`).join('') + simItem)
     : '<div class="empty">Nothing needs attention.</div>';
   renderUnitTable(); renderCmdLog();
 }
@@ -966,9 +1049,7 @@ function renderUnit(){
   const bar = (v, lo, hi) => { if (v==null) return ''; const n = Math.max(0, Math.min(4, Math.round((v-lo)/(hi-lo)*4))); const cl = n>=3?'good':n===2?'warn':'bad'; return `<span class="bars ${cl}">${[5,8,11,14].map((h,i)=>`<i class="${i<n?'on':''}" style="height:${h}px"></i>`).join('')}</span>`; };
   const viaWifi = u.otaProven ? 'WiFi proven for updates' : '';
   $('#uConn').innerHTML = kv([
-    ['Backhaul', u.wind?.src ? `${esc(u.wind.src)} <span class="faint">· last reading ${ago(u.wind.t)}</span>` : (u.ssid ? 'cellular + WiFi on record' : 'cellular (LTE-M)')],
-    ['WiFi network', u.ssid ? esc(u.ssid) : '<span class="faint">none on record</span>'],
-    ['WiFi IP / RSSI', nr],
+    ['Data path now', u.wind?.src ? `${esc(u.wind.src)} <span class="faint">· last reading ${ago(u.wind.t)}</span>` : (u.ssid ? 'cellular + WiFi on record' : 'cellular (LTE-M)')],
     ['IMEI', u.imei ? `<span class="mono">${esc(u.imei)}</span>` : null],
     ['SIM ICCID', u.iccid ? `<span class="mono">${esc(u.iccid)}</span>` : `<span class="faint">not on record</span> <button class="btn sm" data-ua="iccid">Request</button>`],
     ['Operator', nr],
@@ -978,6 +1059,16 @@ function renderUnit(){
     ['CINR', u.cinr!=null ? `${u.cinr} dB ${bar(u.cinr,-5,20)}` : null],
     ['Modem SVN', u.svn ? esc(u.svn) : null],
     viaWifi && ['Note', viaWifi]
+  ]);
+  const W = u.wifi, T = u.wtest;
+  $('#uWifiChip').innerHTML = wifiChip(u);
+  $('#uWifi').innerHTML = kv([
+    ['Status', `${esc(W.why)}${W.t ? ` <span class="faint">· ${ago(W.t)}</span>` : ''}`],
+    ['Network on the unit', W.ssid || u.ssid ? `<span class="mono">${esc(W.ssid || u.ssid)}</span>${T?.ssid ? '' : ' <span class="faint">(from the sheet)</span>'}` : '<span class="faint">none</span>'],
+    ['Last check', T ? `${T.ok===1?'<span class="chip good">OK</span>':T.ok===2?'<span class="chip">Pending</span>':'<span class="chip bad">Failed</span>'} ${esc(T.txt)}${T.rssi ? ` · ${T.rssi} dBm` : ''} <span class="faint">· ${ago(T.t)}</span>` : `<span class="faint">${cmpVer(u.fw, cfg.wifiTestMinFw) >= 0 ? 'never run. Press Test WiFi now' : 'needs firmware ' + esc(cfg.wifiTestMinFw) + '+'}</span>`],
+    ['Last data over WiFi', u.wifiDataT ? `${ago(u.wifiDataT)} <span class="faint">· ${fmtTime(u.wifiDataT)}</span>` : '<span class="faint">none in the last few days</span>'],
+    ['Backhaul setting', u.bh ? esc({cell:'cellular', auto:'auto (WiFi, falling back to cellular)', wifi:'WiFi only'}[u.bh] || u.bh) : '<span class="faint">not reported yet</span>'],
+    u.wfail ? ['WiFi misses in a row', `<span class="chip warn">${u.wfail}</span>`] : null
   ]);
   const surv = u.surv ?? (u.chem==='Li-ion'?3.3:3.05), eco = u.eco ?? (u.chem==='Li-ion'?3.6:3.15);
   $('#uDiag').innerHTML = kv([
@@ -1139,7 +1230,8 @@ const FIELDS = [
   {k:'chem', t:'Chemistry', get:u=>u.chem, rep:u=>u.s['rep Chem']!=null && u.s['rep Chem']!=='' ? (u.s['rep Chem']==='0'?'Li-ion':u.s['rep Chem']==='1'?'LiFePO4':u.s['rep Chem']) : undefined},
   {k:'sensor', t:'Sensor', get:u=>u.sensor},
   {k:'doff', t:'Dir offset °', get:u=>u.diroff},
-  {k:'ssid', t:'WiFi SSID', get:u=>u.ssid},
+  {k:'ssid', t:'WiFi SSID', get:u=>u.wifi?.ssid || u.ssid},
+  {k:'wifi', t:'WiFi', get:u=>WIFI_UI[u.wifi.s][1].replace(/^WiFi /,''), flagIf:u=>u.wifi.s==='fail'},
   {k:'iccid', t:'ICCID', get:u=>u.iccid, mono:true},
   {k:'upd', t:'Last update', get:u=>u.upd, flagIf:u=>u.credsFailing}
 ];
@@ -1407,7 +1499,7 @@ function renderIdent(){
     ['Station', I.station ? `<span class="mono">${esc(I.station)}</span> ${u ? `<span class="chip good">in fleet${u.label!==u.id?' as '+esc(u.label):''}</span>` : '<span class="chip">not in the sheet yet</span>'}` : '<span class="faint">waiting for the unit to identify itself</span>'],
     ['Bring-up', WZ.verdict ? `${WZ.verdict==='PASS'?'<span class="chip good">All pass</span>':'<span class="chip bad">'+esc(WZ.verdict)+'</span>'} <span class="faint">${Object.values(WZ.res).filter(r=>r==='PASS').length}/21 passed</span>` : null],
     ['Firmware', I.prodFw ? esc(I.prodFw) : null], ['ICCID', I.iccid ? `<span class="mono">${esc(I.iccid)}</span>` : null],
-    ['Sensor', I.sensor ? esc(I.sensor) : null], ['Signal', I.rsrp ? `RSRP ${esc(I.rsrp)} dBm${signalBars(+I.rsrp)}` : null]
+    ['Sensor', I.sensor ? esc(I.sensor) : null], ['Signal', I.rsrp ? `RSRP ${esc(I.rsrp)} dBm${signalBars(+I.rsrp)}` : null], ['WiFi', I.wifi ? esc(I.wifi) : null]
   ]);
   $('#rFinish').disabled = !I.station; $('#rOpen').disabled = !u;
   if (u && !$('#rLabel').value && u.label !== u.id) $('#rLabel').value = u.label;
@@ -1499,7 +1591,14 @@ function finishTest(v){
 }
 
 /* --- step 4: bench config over USB --- */
-function renderCfgRes(){ $('#cfResults').innerHTML = WZ.cfgRes.map(r => `<li><span class="nm mono" style="font-size:12.5px">${esc(r.shown)}</span><span class="chip ${r.ok===true?'good':r.ok===false?'bad':''}">${r.ok===true?'Confirmed':r.ok===false?'No reply':'Sending…'}</span></li>`).join(''); }
+function renderCfgRes(){ $('#cfResults').innerHTML = WZ.cfgRes.map(r => {
+  const w = r.wifi, wl = !w ? '' : w === 'testing' ? '<li><span class="nm">↳ Testing the WiFi (join + internet)…</span><span class="chip">Testing</span></li>'
+    : w.res === 'OK' ? `<li><span class="nm">↳ WiFi works</span><span class="dt">${esc(w.detail)}${w.rssi?` · ${w.rssi} dBm`:''}</span><span class="chip good">OK</span></li>`
+    : w.res === 'FAIL' ? `<li><span class="nm">↳ WiFi check failed</span><span class="dt">${esc(w.detail)}</span><span class="chip bad">Failed</span></li>`
+    : w.res === 'PENDING' ? `<li><span class="nm">↳ WiFi check deferred</span><span class="dt">${esc(w.detail)}</span><span class="chip">Pending</span></li>`
+    : `<li><span class="nm">↳ No WiFi result (firmware older than ${esc(cfg.wifiTestMinFw)}?)</span><span class="chip">–</span></li>`;
+  const label = r.ok===true ? 'Confirmed' : r.ok===false ? (w && w.res === 'FAIL' ? 'Stored' : 'No reply') : 'Sending…';
+  return `<li><span class="nm mono" style="font-size:12.5px">${esc(r.shown)}</span><span class="chip ${r.ok===true?'good':r.ok===false&&!(w&&w.res==='FAIL')?'bad':''}">${label}</span></li>` + wl; }).join(''); }
 async function usbCmd(c, shown){
   const re = new RegExp("\\[CMD\\]\\s+Received: '\\d+:" + c.replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + "'");
   const p = waitForLine(re, 7000); await sendLine(c, shown); return !!(await p);
@@ -1516,12 +1615,22 @@ async function sendConfig(){
   if (!cmds.length) return wzDone('config', 'skip');
   WZ.cfgRes = cmds.map(([c, s]) => ({ c, shown: s || c, ok: null })); WZ.cfg = {}; renderCfgRes();
   for (const r of WZ.cfgRes){
+    const isCreds = r.c.startsWith('wificreds=');
+    const pRes = isCreds ? waitForLine(/\[WiFi\]\s+Test result: (OK|FAIL|PENDING) '(.*)' - (.*?)(?: \((-?\d+) dBm\))?\s*$/, 45000) : null;
     r.ok = await usbCmd(r.c, r.shown); renderCfgRes();
+    if (isCreds && r.ok){
+      r.wifi = 'testing'; renderCfgRes();
+      const m = await pRes;
+      r.wifi = m ? { res: m[1], detail: m[3], rssi: m[4] } : { res: 'NONE' };
+      if (m) { WZ.ident.wifi = `${m[1].toLowerCase()} · ${m[3]}${m[4] ? ` · ${m[4]} dBm` : ''}`; }
+      renderCfgRes();
+      if (m && m[1] === 'FAIL') r.ok = false;
+    }
     if (r.ok){ const [k, v] = r.c.split('='); WZ.cfg[k] = k === 'wificreds' ? ssid : v; }
     await sleep(400);
   }
   if (WZ.cfgRes.every(r => r.ok)) wzDone('config');
-  else { WZ.done.config = 'fail'; renderWizard(); toast('Some commands got no reply. Is the unit awake in day mode with USB attached?', 6000); }
+  else { WZ.done.config = 'fail'; renderWizard(); toast(WZ.cfgRes.some(r => r.wifi && r.wifi.res === 'FAIL') ? 'The WiFi details were stored but the WiFi check failed. Fix them and send again.' : 'Some commands got no reply. Is the unit awake in day mode with USB attached?', 7000); }
 }
 
 /* --- step 5: cloud check --- */
@@ -1554,7 +1663,8 @@ function renderCloud(){
     row(has ? C.fw : null, `Running ${esc(C.want || WZ.ident.prodFw || cfg.latestFw)}`, u ? esc(u.fw) : '') +
     row(has ? C.fresh : null, 'Reported in the last 20 min', u ? ago(u.lastSeen) : '') +
     row(has ? C.iccid : null, 'SIM recorded (ICCID)', u?.iccid ? `<span class="mono">${esc(u.iccid)}</span>` : '') +
-    row(has ? C.signal : null, 'Signal usable', u?.rsrp != null ? `RSRP ${u.rsrp} dBm` : '');
+    row(has ? C.signal : null, 'Signal usable', u?.rsrp != null ? `RSRP ${u.rsrp} dBm` : '') +
+    (WZ.cfg && WZ.cfg.wificreds ? row(has ? (u?.wifi?.s === 'proven') : null, 'WiFi proven', u ? esc(u.wifi.why) : '') : '');
 }
 
 function bringupRecord(stage){
@@ -1585,7 +1695,7 @@ function fillSetup(){
   $('#cEndpoint').value = cfg.endpoint; $('#cToken').value = cfg.token; $('#cRefresh').value = cfg.refreshMin;
   $$('#cRoute button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === cfg.route));
   $('#cAioUser').value = cfg.aioUser; $('#cFeed').value = cfg.cmdFeed; $('#cAioKey').value = cfg.aioKey;
-  $('#cLatest').value = cfg.latestFw; $('#cWifiMin').value = cfg.wifiOtaMinFw; $('#cIccidMin').value = cfg.iccidMinFw; $('#cAutoLatest').checked = cfg.autoLatest; $('#cOtaPat').value = cfg.otaPattern;
+  $('#cLatest').value = cfg.latestFw; $('#cWifiMin').value = cfg.wifiOtaMinFw; $('#cIccidMin').value = cfg.iccidMinFw; $('#cWifiTestMin').value = cfg.wifiTestMinFw; $('#cAutoLatest').checked = cfg.autoLatest; $('#cOtaPat').value = cfg.otaPattern;
   $('#cFlashBaud').value = String(cfg.flashBaud); $('#cQuick').value = cfg.quick; $('#cTester').value = cfg.tester; $('#cEsptool').value = cfg.esptoolUrl;
   $('#tmQuick').innerHTML = cfg.quick.split(',').map(s=>s.trim()).filter(Boolean).map(c=>`<button class="btn sm mono" data-qc="${esc(c)}">${esc(c)}</button>`).join('');
 }
@@ -1593,7 +1703,7 @@ function readSetup(){
   Object.assign(cfg, {
     endpoint: $('#cEndpoint').value.trim(), token: $('#cToken').value.trim(), refreshMin: Math.max(0, +$('#cRefresh').value || 0),
     aioUser: $('#cAioUser').value.trim() || DEFAULTS.aioUser, cmdFeed: $('#cFeed').value.trim() || DEFAULTS.cmdFeed, aioKey: $('#cAioKey').value.trim(),
-    latestFw: $('#cLatest').value.trim() || DEFAULTS.latestFw, wifiOtaMinFw: $('#cWifiMin').value.trim() || DEFAULTS.wifiOtaMinFw, iccidMinFw: $('#cIccidMin').value.trim() || DEFAULTS.iccidMinFw, autoLatest: $('#cAutoLatest').checked,
+    latestFw: $('#cLatest').value.trim() || DEFAULTS.latestFw, wifiOtaMinFw: $('#cWifiMin').value.trim() || DEFAULTS.wifiOtaMinFw, iccidMinFw: $('#cIccidMin').value.trim() || DEFAULTS.iccidMinFw, wifiTestMinFw: $('#cWifiTestMin').value.trim() || DEFAULTS.wifiTestMinFw, autoLatest: $('#cAutoLatest').checked,
     otaPattern: $('#cOtaPat').value.trim() || DEFAULTS.otaPattern, flashBaud: +$('#cFlashBaud').value,
     quick: $('#cQuick').value, tester: $('#cTester').value.trim(), esptoolUrl: $('#cEsptool').value.trim() || DEFAULTS.esptoolUrl
   });
@@ -1606,7 +1716,8 @@ function setRefresh(){ clearInterval(refreshTimer); if (cfg.refreshMin > 0 && cf
 function showTab(name){ $$('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name)); $$('section[data-view]').forEach(s => s.classList.toggle('on', s.dataset.view === name)); if (name==='unit') renderHistory(); if (name==='compare') drawCompare(); history.replaceState(null, '', '#'+name); }
 function openUnit(id){ CUR = id; $('#uPick').value = id; renderUnit(); showTab('unit'); window.scrollTo(0,0); }
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-open],[data-qa],[data-ua],[data-bulk],[data-mxc],[data-qc]'); if (!t) return;
+  const t = e.target.closest('[data-open],[data-qa],[data-ua],[data-bulk],[data-mxc],[data-qc],[data-iccids]'); if (!t) return;
+  if (t.dataset.iccids) return ACT.iccid(t.dataset.iccids.split(','));
   if (t.dataset.open) return openUnit(t.dataset.open);
   if (t.dataset.qa) return ACT[t.dataset.qa]?.([t.dataset.id]);
   if (t.dataset.ua) return ACT[t.dataset.ua]?.([CUR]);
