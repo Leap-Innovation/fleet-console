@@ -503,7 +503,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-02 11:15';   // bump on every published change - shown in the header
+const BUILD = '2026-12-02 09:15';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -548,6 +548,7 @@ function parseTs(s){
 }
 let NOW = Date.now();
 function ago(t){ if(t==null) return '—'; const s=(NOW-t)/1000; if(s<90) return 'just now'; if(s<3600) return Math.round(s/60)+' min ago'; if(s<172800) return Math.round(s/3600)+' h ago'; return Math.round(s/86400)+' d ago'; }
+const TZ_LOCAL = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone.split('/').pop().replace(/_/g, ' ') + ' time'; } catch(e){ return 'local time'; } })();
 function fmtTime(t){ return t==null ? '—' : new Date(t).toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}); }
 function fmtDur(s){ if(s==null) return '—'; s=+s; if(s<120) return s+' s'; if(s<7200) return Math.round(s/60)+' min'; if(s<172800) return (s/3600).toFixed(1)+' h'; return (s/86400).toFixed(1)+' d'; }
 const otaUrl = v => cfg.otaPattern.replaceAll('{v}', v);
@@ -753,7 +754,9 @@ function issuesFor(u){
   if (u.fault && !/^ok$/i.test(u.fault)) add(3, 'Charger fault', `Fault: ${u.fault}`);
   if (u.deployed && u.charging === 'no' && (u.sun ?? 0) > 20 && u.battV != null && u.battV < (u.chem === 'Li-ion' ? 3.95 : 3.30))
     add(2, 'Not charging in daylight', `Sun ${u.sun}°, ${u.battV.toFixed(2)} V and not charging — check panel and wiring`);
-  if (u.fn && /⚠/.test(u.fn['Normal?']) && !u.offline) add(/critical/i.test(u.fn['Normal?']) ? 3 : 1, u.fn['Normal?'].replace('⚠','').trim() || 'Flagged', u.fn.Event);
+  if (u.fn && /⚠/.test(u.fn['Normal?']) && !u.offline) { const flag = u.fn['Normal?'].replace('⚠','').trim(), ev = String(u.fn.Event || '').replace(/\s*\(weak link\)\s*$/i, '');
+    const generic = !flag || /^investigate$/i.test(flag);
+    add(/critical/i.test(flag) ? 3 : 1, generic ? (ev || 'Flagged') : flag.charAt(0).toUpperCase() + flag.slice(1), generic ? 'Flagged by the status check - open the unit for the detail' : ev); }
   if (u.behind){
     const m = { remote:[1,'Firmware update ready', `${u.fw} → ${cfg.latestFw} over WiFi`, [['update','Update']]],
       creds:[2,'Behind firmware, needs WiFi creds', u.credsFailing ? `Last try: ${u.upd}` : `${u.fw}; no WiFi network on record`, [['creds','Push creds'],['update','Try update']]],
@@ -919,7 +922,14 @@ const ACT = {
   },
   async storage(ids){
     const u = BY[ids[0]];
-    if (!await confirmAction({title:`Park ${u.label} in storage?`, body:esc(RISKY['store=1']), ok:'Park in storage', danger:true, type:u.label})) return;
+    const wk = (() => { try { return (wakeInfo(u) || []).filter(x => x && x[1]).slice(0, 2).map(x => `<li>${esc(String(x[0]))}: ${x[1]}</li>`).join(''); } catch(e){ return ''; } })();
+    if (!await confirmAction({title:`Park ${u.label} in storage?`, ok:'Park in storage', danger:true, type:u.label, body:
+      `<div class="banner" style="margin:6px 0 10px"><b>This switches the unit's radio off.</b> It stops sending data and stops listening for commands.</div>
+       <ul style="margin:0 0 8px 18px;padding:0">
+         <li><b>It cannot be woken from here.</b> Only sunlight on its panel or a magnet held on the unit brings it back.</li>
+         <li>${u.deployed ? `<b>${esc(u.label)} is deployed (${esc(u.deploy)}).</b> Someone may have to go to it.` : 'Use it for shipping or shelving a unit, not for a unit that is in service.'}</li>
+         <li>The command is queued and takes effect when the unit next checks in.</li>${wk}
+       </ul><div class="faint small">${esc(RISKY['store=1'])}</div>`})) return;
     return sendMany(ids, 'store=1', 'Storage');
   },
   async unstore(ids){ return sendMany(ids, 'store=0', 'Unpark'); },
@@ -1086,7 +1096,8 @@ const ACT = {
     const row = f => { const r = repV(f), c = f[4] === 'password' ? '' : cur(f);
       const diff = r !== '' && f[4] !== 'chem' && f[4] !== 'force' && f[4] !== 'psm' && c !== '' && String(r) !== String(c) && !(f[4]==='number' && Math.abs(+r - +c) < 1e-4);
       return `<label class="field sfrow"><span class="sflab">${esc(f[1])}${diff ? ' <span class="chip warn">not applied yet</span>' : ''}</span>${input(f)}<span class="faint small">${[r !== '' ? 'Unit reports ' + esc(r) : '', f[6] ? esc(f[6]) : ''].filter(Boolean).join(' · ') || '&nbsp;'}</span></label>`; };
-    const sync = S.Sync ? `<div class="faint small">Sheet sync: ${esc(S.Sync)}</div>` : '';
+    const sync = (S.Sync ? `<div class="faint small">Sheet sync: ${esc(S.Sync)}</div>` : '') +
+      ((PEND[u.id] || []).length ? `<div class="banner" style="margin-top:8px"><b>${PEND[u.id].length} command${PEND[u.id].length===1?'':'s'} still waiting for this unit:</b> ${PEND[u.id].map(q => `<span class="mono">${esc(q.Command)}</span>`).join(' · ')}</div>` : '');
     const res = await modal(`<h2>Settings · ${esc(u.label)}</h2>
       <div class="muted">Saved to the unit's row in Fleet Settings (the sheet stays the master copy), then sent to the unit. It applies them at its next check-in and reports them back.</div>${sync}
       <div class="stack" style="margin-top:10px;max-height:62vh;overflow:auto;padding-right:4px">
@@ -1459,8 +1470,8 @@ function renderUnit(){
   // live in "More actions". Direction offset and day/night mode (both in Settings) and WiFi details /
   // backhaul (both in the WiFi card) no longer have a second button here.
   const _find = k => A.find(x => x[0] === k);
-  const _vis = ['settings', ...(u.behind ? ['update'] : []), u.storage ? 'unstore' : 'storage'].map(_find).filter(Boolean);
-  const _more = [['Check', ['status','bandscan','iccid']], ['Name', ['rename']], ['Firmware', ['update','revert']], ['Power', ['restart']]];
+  const _vis = ['settings', ...(u.behind ? ['update'] : [])].map(_find).filter(Boolean);
+  const _more = [['Check', ['status','bandscan','iccid']], ['Name', ['rename']], ['Firmware', ['update','revert']], ['Power', ['restart','storage','unstore']]];
   $('#uActions').style.display = '';
   $('#uActions').innerHTML = _vis.map(_ab).join('') + '<button class="btn" id="uMore">More actions…</button>';
   $('#uMore').onclick = () => modal(`<h2>More actions · ${esc(u.label)}</h2>` +
@@ -1555,8 +1566,8 @@ async function renderEvents(force){
     const all = u.rows, ev = all.slice(0, EV_N.status);
     more.hidden = all.length <= ev.length; more.textContent = `Show more (${all.length})`;
     src.textContent = `${ev.length} of ${all.length} status updates · Status Log${SOURCE === 'live' ? ' (kept 7 days)' : ' snapshot'}`;
-    tbl.innerHTML = ev.length ? `<thead><tr><th>When</th><th>Event</th><th>Check</th><th>Mode</th><th>FW</th><th class="num">Batt V</th><th class="num">Batt %</th><th class="num">RSRP</th><th>Charging</th><th>Reset</th><th>Crumb</th></tr></thead><tbody>${ev.map(r=>`<tr>
-      <td title="${esc(r.Timestamp)}">${ago(r._t)}<div class="faint small">${esc(fmtTime(r._t))}</div></td><td>${esc(r.Event)}</td><td><span class="chip ${/⚠/.test(r['Normal?'])?'warn':/✓/.test(r['Normal?'])?'good':''}">${esc(r['Normal?'])}</span></td>
+    tbl.innerHTML = ev.length ? `<thead><tr><th>When <span class="faint" style="font-weight:400">(${TZ_LOCAL})</span></th><th>Event</th><th>Check</th><th>Mode</th><th>FW</th><th class="num">Batt V</th><th class="num">Batt %</th><th class="num">RSRP</th><th>Charging</th><th>Reset</th><th>Crumb</th></tr></thead><tbody>${ev.map(r=>`<tr>
+      <td title="${esc(r.Timestamp)}">${ago(r._t)}<div class="faint small">${esc(fmtTime(r._t))}</div></td><td>${esc(String(r.Event || '').replace(/\s*\(weak link\)\s*$/i, ''))}</td><td><span class="chip ${/⚠/.test(r['Normal?'])?'warn':/✓/.test(r['Normal?'])?'good':''}">${esc(r['Normal?'])}</span></td>
       <td>${esc(r.Mode)}</td><td class="mono">${esc(r.FW)}</td><td class="num">${esc(r['Batt V'])}</td><td class="num">${esc(r['Batt %'])}</td><td class="num">${esc(r.RSRP)}</td><td>${esc(r.Charging)}</td><td class="mono">${esc(r.Reset)}</td><td class="mono">${esc(r.Crumb)}</td></tr>`).join('')}</tbody>`
       : evEmpty('No status rows in range.');
     return;
@@ -1564,7 +1575,7 @@ async function renderEvents(force){
   // wind data
   more.hidden = false;
   if (SOURCE !== 'live'){ more.hidden = true; src.textContent = 'snapshot';
-    const w = u.wind; tbl.innerHTML = w ? `<thead><tr><th>When</th><th class="num">Speed kt</th><th class="num">Gust kt</th><th class="num">Dir °</th><th>Source</th></tr></thead><tbody><tr><td>${ago(w.t)}</td><td class="num">${w.spd ?? '—'}</td><td class="num">${w.gust ?? '—'}</td><td class="num">${w.dir ?? '—'}</td><td>${esc(w.src)}</td></tr></tbody>` + '<caption class="faint" style="caption-side:bottom;padding:8px">Latest reading only. Connect live data in Admin to see recent wind rows.</caption>' : evEmpty('No wind data. Connect live data in Admin.');
+    const w = u.wind; tbl.innerHTML = w ? `<thead><tr><th>When <span class="faint" style="font-weight:400">(${TZ_LOCAL})</span></th><th class="num">Speed kt</th><th class="num">Gust kt</th><th class="num">Dir °</th><th>Source</th></tr></thead><tbody><tr><td>${ago(w.t)}</td><td class="num">${w.spd ?? '—'}</td><td class="num">${w.gust ?? '—'}</td><td class="num">${w.dir ?? '—'}</td><td>${esc(w.src)}</td></tr></tbody>` + '<caption class="faint" style="caption-side:bottom;padding:8px">Latest reading only. Connect live data in Admin to see recent wind rows.</caption>' : evEmpty('No wind data. Connect live data in Admin.');
     return; }
   const id = u.id, want = EV_N.wind, c = WIND_CACHE.get(id);
   if (force || !c || c.n < want || Date.now() - c.at > 120e3){
@@ -1577,7 +1588,7 @@ async function renderEvents(force){
   more.hidden = rows.length < want || want >= 1000; more.textContent = 'Show more';
   src.textContent = `${rows.length} newest readings · ${W.source}`;
   const n = v => v === '' || v == null ? '<span class="faint">—</span>' : esc(v);
-  tbl.innerHTML = rows.length ? `<thead><tr><th>When</th><th class="num">Speed kt</th><th class="num">Gust kt</th><th class="num">Dir °</th><th class="num">Batt V</th><th class="num">Batt %</th><th class="num">Valid</th><th>Source</th><th class="num">Temp °C</th><th class="num">Press hPa</th><th class="num">Hum %</th><th>Arrived</th></tr></thead><tbody>${rows.map(r => { const t = parseTs(r['Timestamp (NZT)']), rx = parseTs(r['Received (NZT)']), lag = t && rx ? Math.round((rx - t)/60e3) : null;
+  tbl.innerHTML = rows.length ? `<thead><tr><th>When <span class="faint" style="font-weight:400">(${TZ_LOCAL})</span></th><th class="num">Speed kt</th><th class="num">Gust kt</th><th class="num">Dir °</th><th class="num">Batt V</th><th class="num">Batt %</th><th class="num">Valid</th><th>Source</th><th class="num">Temp °C</th><th class="num">Press hPa</th><th class="num">Hum %</th><th>Arrived</th></tr></thead><tbody>${rows.map(r => { const t = parseTs(r['Timestamp (NZT)']), rx = parseTs(r['Received (NZT)']), lag = t && rx ? Math.round((rx - t)/60e3) : null;
       return `<tr><td title="${esc(r['Timestamp (NZT)'])}">${t ? ago(t) : esc(r['Timestamp (NZT)'])}<div class="faint small">${t ? esc(fmtTime(t)) : ''}</div></td>
       <td class="num">${n(r['Avg Speed (kt)'])}</td><td class="num">${n(r['Peak Gust (kt)'])}</td><td class="num">${n(r['Direction (°)'])}</td><td class="num">${n(r['Battery (V)'])}</td><td class="num">${n(r['Battery (%)'])}</td>
       <td class="num">${n(r['Valid Samples'])}</td><td>${n(r.Source)}</td><td class="num">${n(r['Temp (°C)'])}</td><td class="num">${n(r['Pressure (hPa)'])}</td><td class="num">${n(r['Humidity (%)'])}</td>
@@ -1621,8 +1632,8 @@ async function seriesFor(id, p, t0, days = hRange){
     try { (await windRows(id)).rows.forEach(r => { const v = num(r[p.wd]); if (r._t >= t0 && v != null && !((p.k==='batt' || p.k==='pct') && v<=0)) pts.push([r._t, v]); }); }
     catch(e){ toast('Wind data: ' + e.message + (/unknown cmd/.test(e.message) ? ' (update Apps Script to GS73)' : ''), 5000); }
   }
-  else if (p.hist){ (await histFor(id, days)).forEach(r => { const v = num(r[p.hist]); if (r._t >= t0 && v != null && !(p.k==='batt' && v<=0)) pts.push([r._t, v]); }); }
-  if (p.st){ (STATUS_BY[id]||[]).forEach(r => { const v = num(r[p.st]); if (r._t >= t0 && v != null && !(p.k==='batt' && v<=0) && !(p.k==='chg' && r.Wake==='boot event')) pts.push([r._t, v]); }); }
+  else if (p.hist){ (await histFor(id, days)).forEach(r => { const v = num(r[p.hist]); if (r._t >= t0 && v != null && !((p.k==='batt' || p.k==='pct') && v<=0)) pts.push([r._t, v]); }); }
+  if (p.st){ (STATUS_BY[id]||[]).forEach(r => { const v = num(r[p.st]); if (r._t >= t0 && v != null && !((p.k==='batt' || p.k==='pct') && v<=0) && !(p.k==='chg' && r.Wake==='boot event')) pts.push([r._t, v]); }); }
   return pts.sort((a,b)=>a[0]-b[0]);
 }
 async function renderHistory(){
@@ -1632,7 +1643,8 @@ async function renderHistory(){
   const A = await seriesFor(u.id, p, t0), B = hCmp && hCmp !== u.id ? await seriesFor(hCmp, p, t0) : null;
   const A2 = p2 ? await seriesFor(u.id, p2, t0) : null, B2 = p2 && B ? await seriesFor(hCmp, p2, t0) : null;
   if (renderHistory.tok !== token) return;
-  const refs = p.k==='batt' ? [{v:u.eco ?? (u.chem==='Li-ion'?3.6:3.15), c:'ref-good', t:'ECO'}, {v:u.surv ?? (u.chem==='Li-ion'?3.3:3.05), c:'ref-bad', t:'Survival'}] : [];
+  const refs = p.k==='batt' ? [{v:u.eco ?? (u.chem==='Li-ion'?3.6:3.15), c:'ref-good', t:'ECO'}, {v:u.surv ?? (u.chem==='Li-ion'?3.3:3.05), c:'ref-bad', t:'Survival'}]
+    : p.k==='rsrp' ? [{v:-110, c:'ref-bad', t:'Weak'}] : p.k==='cinr' ? [{v:0, c:'ref-bad', t:'Weak'}] : [];
   const nm = (label, q) => p2 ? `${label} · ${q.t}` : label;
   const series = [{name:nm(u.label, p), pts:A, cls:'s-a'}]; if (B) series.push({name:nm(BY[hCmp].label, p), pts:B, cls:'s-b'});
   if (p2) { series.push({name:nm(u.label, p2), pts:A2, cls:'s-r', axis:'R', unit:p2.unit, dp:p2.dp});
