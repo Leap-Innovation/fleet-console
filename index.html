@@ -778,12 +778,13 @@ async function checkLatest(){
 /* ===================== command layer ===================== */
 let CMDLOG = store.get(LOG_KEY, []);
 const RISKY = { restart:'Reboots the unit. It will be offline for about a minute.', 'store=1':'Parks the unit in STORAGE: radio-dark until sun or a magnet wakes it. You cannot reach it remotely until then.', 'otarevert=1':'Rolls the unit back to its previous firmware and reboots it.' };
+// NB: the command travels as &command= - Apps Script reserves the parameter names 'c' and 'sid'.
 async function sendCommand(station, c){
   const entry = { t: Date.now(), station, c: c.replace(/((?:wificreds|wifiget)=[^|]*\|)[^|]*/, '$1••••'), ok:false, msg:'' };
   try {
     if (cfg.route === 'script'){
       if (!cfg.endpoint || !cfg.token) throw new Error('Connect live data in Setup to send commands');
-      const j = await getJSON({cmd:'dash_send', station, command: c})   // 'c' and 'sid' are reserved by Apps Script; entry.ok = true; entry.msg = 'sent via ' + j.feed;
+      const j = await getJSON({cmd:'dash_send', station, command: c}); entry.ok = true; entry.msg = 'sent via ' + j.feed;
     } else {
       if (!cfg.aioKey) throw new Error('Add an AIO key in Setup for direct mode');
       const value = station === 'ALL' ? c : `@${station} ${c}`;
