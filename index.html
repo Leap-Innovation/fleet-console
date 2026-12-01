@@ -63,7 +63,7 @@ textarea{width:100%;font-family:var(--mono);font-size:12.5px}
 .seg button+button{border-left:1px solid var(--line-2)}
 .seg button[aria-pressed=true]{background:var(--btn);color:var(--btn-ink)}
 .dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:var(--ink-3);flex:none}
-.dot.good{background:var(--good)} .dot.warn{background:var(--warn)} .dot.bad{background:var(--bad)}
+.dot.info{background:#3b7ddd} .dot.good{background:var(--good)} .dot.warn{background:var(--warn)} .dot.bad{background:var(--bad)}
 .chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:12px;white-space:nowrap;background:var(--info-bg);color:var(--ink-2)}
 #mDm .btn[aria-pressed="true"]{outline:2px solid var(--focus);background:var(--info-bg)} details.bu{border-top:1px solid var(--line);padding:2px 0} details.bu:first-child{border-top:0}
 .chip.good{background:var(--good-bg);color:var(--good)} .chip.warn{background:var(--warn-bg);color:var(--warn)} .chip.bad{background:var(--bad-bg);color:var(--bad)}
@@ -265,9 +265,10 @@ th[data-sort]:hover{color:var(--ink)}
     <div class="chart" id="hChart"></div>
     <div class="legend" id="hLegend"></div>
   </div>
-  <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Recent data</h2>
+  <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Recent data</h2><span class="sp"></span><span class="faint" id="uEvSrc" style="font-size:12.5px"></span></div>
+    <div class="row" style="margin-bottom:6px">
       <div class="seg" id="uEvTab"><button data-t="status" aria-pressed="true">Status updates</button><button data-t="wind" aria-pressed="false">Wind data</button></div>
-      <span class="sp"></span><span class="faint" id="uEvSrc" style="font-size:12.5px"></span><button class="btn sm" id="uEvMore">Show more</button><button class="btn sm" id="uEvReload">Reload</button></div>
+      <span class="sp"></span><button class="btn sm" id="uEvMore">Show more</button><button class="btn sm" id="uEvReload">Reload</button></div>
     <div class="tbl-wrap" style="border:0;max-height:560px"><table id="uEvents"></table></div></div>
   <div class="card"><div class="row" style="margin-bottom:6px"><h2 style="margin:0">Bring-up history</h2><span class="sp"></span><button class="btn sm" id="uBuReload">Reload</button></div>
     <div id="uBringup" class="faint">Loading…</div></div>
@@ -503,7 +504,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-02 09:15';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-02 09:16';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -758,11 +759,11 @@ function issuesFor(u){
     const generic = !flag || /^investigate$/i.test(flag);
     add(/critical/i.test(flag) ? 3 : 1, generic ? (ev || 'Flagged') : flag.charAt(0).toUpperCase() + flag.slice(1), generic ? 'Flagged by the status check - open the unit for the detail' : ev); }
   if (u.behind){
-    const m = { remote:[1,'Firmware update ready', `${u.fw} → ${cfg.latestFw} over WiFi`, [['update','Update']]],
+    const m = { remote:[0,'Firmware update ready', `${u.fw} → ${cfg.latestFw} over WiFi`, [['update','Update']]],
       creds:[2,'Behind firmware, needs WiFi creds', u.credsFailing ? `Last try: ${u.upd}` : `${u.fw}; no WiFi network on record`, [['creds','Push creds'],['update','Try update']]],
-      hold:[1,'Update on hold', `${u.fw}; battery ${u.battV?.toFixed(2)} V is too low to update safely`],
+      hold:[0,'Update on hold', `${u.fw}; battery ${u.battV?.toFixed(2)} V is too low to update safely`],
       visit:[2,'Needs USB update', `${u.fw} is older than ${cfg.wifiOtaMinFw} and can't update over the air`] }[u.path];
-    if (m) add(...m);
+    if (m) { add(...m); I[I.length-1].fw = true; }
   }
   if (u.wifi.s === 'fail') add(2, 'WiFi failing', `${u.wifi.why}${u.wifi.ssid ? ` · '${u.wifi.ssid}'` : ''}${u.wifi.t ? ` · ${ago(u.wifi.t)}` : ''}`, [['creds','Push creds'], ['wifitest','Test']]);
   else if (u.wifi.s === 'pending') add(0, 'WiFi check pending', u.wifi.why);
@@ -774,12 +775,14 @@ function issuesFor(u){
   if (u.s.Sync && !/in sync/i.test(u.s.Sync)) add(1, 'Settings not applied', `Sync: ${u.s.Sync}`);
   return I;
 }
-const sevCls = s => s >= 3 ? 'bad' : s >= 1 ? 'warn' : '';
+const sevCls = s => s >= 3 ? 'bad' : s >= 1 ? 'warn' : 'info';
 function statusOf(u){
+  // Health only (offline, battery, charger, signal, crashes). Being behind on firmware is told by the
+  // Update path column, so it no longer colours the status as well.
   if (u.dormant) return ['', 'Dormant'];
-  if (u.sev >= 3) return ['bad', u.issues.find(i=>i.sev>=3).title];
-  if (u.sev >= 1) return ['warn', u.issues.filter(i=>i.sev>=1).sort((a,b)=>b.sev-a.sev)[0].title];
-  return ['good', 'OK'];
+  const h = u.issues.filter(i => !i.fw && i.sev >= 1).sort((x,y) => y.sev - x.sev)[0];
+  if (!h) return ['good', 'OK'];
+  return [h.sev >= 3 ? 'bad' : 'warn', h.title];
 }
 
 async function getJSON(params){
