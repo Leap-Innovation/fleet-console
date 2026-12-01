@@ -65,6 +65,7 @@ textarea{width:100%;font-family:var(--mono);font-size:12.5px}
 .dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:var(--ink-3);flex:none}
 .dot.good{background:var(--good)} .dot.warn{background:var(--warn)} .dot.bad{background:var(--bad)}
 .chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:12px;white-space:nowrap;background:var(--info-bg);color:var(--ink-2)}
+#mDm .btn[aria-pressed="true"]{outline:2px solid var(--focus);background:var(--info-bg)} details.bu{border-top:1px solid var(--line);padding:2px 0} details.bu:first-child{border-top:0}
 .chip.good{background:var(--good-bg);color:var(--good)} .chip.warn{background:var(--warn-bg);color:var(--warn)} .chip.bad{background:var(--bad-bg);color:var(--bad)}
 .tbl-wrap{overflow:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
 table{border-collapse:separate;border-spacing:0;width:100%}
@@ -158,7 +159,7 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
 .cmp-units label.on{border-color:var(--ink-3);background:var(--surface-2)}
 .cmp-units input{display:none}
 .sw{width:10px;height:10px;border-radius:3px;display:inline-block;background:var(--line-2);flex:none}
-.s-c{fill:none;stroke-width:1.7}
+.s-c{fill:none;stroke-width:1.7} .s-r{stroke:#d97706;fill:none;stroke-width:1.7} .s-r2{stroke:#d97706;fill:none;stroke-width:1.5;stroke-dasharray:5 4;opacity:.7} .axis .ax-r{fill:#b45309}
 </style>
 </head>
 <body>
@@ -241,12 +242,15 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
     <div class="row" style="margin-bottom:6px">
       <div class="seg" id="hRange"><button data-r="1" aria-pressed="false">24 h</button><button data-r="7" aria-pressed="true">7 d</button><button data-r="30" aria-pressed="false">30 d</button></div>
       <span class="muted">Compare with</span><select id="hCmp"><option value="">— none —</option></select>
+      <span class="muted">Right axis</span><select id="hParam2"><option value="">— none —</option></select>
       <span class="sp"></span><span class="faint" id="hSrc" style="font-size:12.5px"></span>
     </div>
     <div class="chart" id="hChart"></div>
     <div class="legend" id="hLegend"></div>
   </div>
   <div class="card"><h2>Recent status events</h2><div class="tbl-wrap" style="border:0"><table id="uEvents"></table></div></div>
+  <div class="card"><div class="row" style="margin-bottom:6px"><h2 style="margin:0">Bring-up history</h2><span class="sp"></span><button class="btn sm" id="uBuReload">Reload</button></div>
+    <div id="uBringup" class="faint">Loading…</div></div>
 </section>
 
 <!-- ============ COMPARE ============ -->
@@ -544,12 +548,12 @@ const DEFAULT_CHECKS = [
 ].join('\n');
 const DEFAULTS = {
   endpoint:'https://script.google.com/macros/s/AKfycbxcySVyh-qi_RS4al9aeRdJeT2cls1fgG8pth3qNMKxij1vaMCwVRwQz6l9is5bHV9R/exec', token:'', refreshMin:2, route:'script', aioUser:'Leap_Innovation', cmdFeed:'burns-rock-cmd', aioKey:'',
-  latestFw:'V7.0.1', wifiOtaMinFw:'V6.0.10', iccidMinFw:'V7.1.0', wifiTestMinFw:'V7.2.0', nameMinFw:'V7.3.0', autoLatest:true,
+  latestFw:'V7.0.1', wifiOtaMinFw:'V6.0.10', iccidMinFw:'V7.1.0', wifiTestMinFw:'V7.2.0', nameMinFw:'V7.3.0', nightUpdMinFw:'V7.4.0', autoLatest:true,
   otaPattern:'https://github.com/Leap-Innovation/predictwind-firmware-releases/releases/download/{v}/PredictWInd_Weatherstation_Pro_{v}.pws',
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-01 21:35';   // bump on every published change - shown in the header
+const BUILD = '2026-12-02 06:30';   // bump on every published change - shown in the header
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -601,7 +605,9 @@ function tableObjs(t){ if(!t||!t.h) return []; return t.r.map(r => { const o={};
 
 /* ===================== data + model ===================== */
 let DATA = null, SOURCE = 'snapshot', UNITS = [], BY = {}, STATUS_BY = {};
-const HOLD_V = { 'LiFePO4':3.25, 'Li-ion':3.70 }, LOW_V = { 'LiFePO4':3.20, 'Li-ion':3.60 };
+// Firmware refuses a WiFi update below its ECO-off voltage (v_ecoOff), day or night, so hold at the same line.
+const ECO_OFF_V = { 'LiFePO4':3.28, 'Li-ion':3.80 };
+const HOLD_V = ECO_OFF_V, LOW_V = { 'LiFePO4':3.20, 'Li-ion':3.60 };
 
 function buildUnits(){
   TZ = DATA.tz || 'Pacific/Auckland';
@@ -716,7 +722,7 @@ function nextSunCross(t0, lat, lon){   // next time the sun crosses the day/nigh
   }
   return null;
 }
-function wakeInfo(u){
+function wakeCalc(u){
   const lat = num(u.s.Lat), lon = num(u.s.Lon), day = num(u.s['Day (s)']) || 60, night = num(u.s['Night (s)']) || 300;
   const force = String(u.s.Force || '0');
   const sunUp = lat != null && lon != null ? sunElevation(NOW, lat, lon) > SUN_THRESHOLD : /DAY/i.test(u.mode);
@@ -732,6 +738,22 @@ function wakeInfo(u){
   const sun = lat != null && lon != null && force === '0' && mode !== 'STORAGE' && mode !== 'SURVIVAL' ? nextSunCross(NOW, lat, lon) : null;
   const at = t => new Date(t).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
   const inT = t => { const s = Math.round((t - NOW) / 1000); return s <= 30 ? 'now' : s < 90 ? `in ${s} s` : s < 5400 ? `in ${Math.round(s/60)} min` : `in ${(s/3600).toFixed(1)} h`; };
+  return { mode, next, late, sun, at, inT, period, backoff, fails, last, day, night, force };
+}
+// When would a firmware update sent NOW actually run? {now:true} = on the next check-in.
+function updateEta(u){
+  const w = wakeCalc(u), {mode, next, late, sun, at, inT} = w;
+  if (mode === 'STORAGE' || mode === 'SURVIVAL') return { now:false, txt:`held until it leaves ${mode.toLowerCase()}` };
+  const nextTxt = late ? 'when it next reconnects (overdue)' : next ? `${inT(Math.max(next, NOW))} (~${at(Math.max(next, NOW))})` : 'at its next check-in';
+  if (mode === 'DAY') return { now:true, txt:`straight away${u.wind?.src === 'WiFi' ? ' (within ~30 s)' : ''}` };
+  const low = mode === 'ECO' || (u.battV != null && u.battV < (ECO_OFF_V[u.chem] || 3.28));
+  const dawn = sun && sun.toDay ? ` (~${at(sun.t)})` : '';
+  if (cmpVer(u.fw, cfg.nightUpdMinFw) < 0) return { now:false, txt:`at dawn${dawn}: ${u.fw} only updates in daylight (night updates need ${cfg.nightUpdMinFw}+)` };
+  if (low) return { now:false, txt:`battery low, waits for dawn${dawn} or a night wake once it recovers` };
+  return { now:true, txt: late ? `when it next reconnects (it's overdue)` : `at its next check-in, ${nextTxt}` };
+}
+function wakeInfo(u){
+  const { mode, next, late, sun, at, inT, backoff, fails, last, day, night, force } = wakeCalc(u);
   const modeTxt = { DAY:`day mode: connected, sends every ${day} s`, NIGHT:`night mode: sleeps, wakes every ${Math.round(night/60)} min`,
     ECO:`ECO (low battery): sleeps, wakes every ${Math.round(night/60)} min`, SURVIVAL:'survival (critical battery): radio off', STORAGE:'storage: radio off until sun or a magnet wakes it' }[mode];
   let nextTxt, cmdTxt;
@@ -744,6 +766,7 @@ function wakeInfo(u){
     ['Mode now', esc(modeTxt) + (force !== '0' ? ` <span class="chip warn">force=${esc(force)}</span>` : '')],
     ['Next check-in', nextTxt],
     ['Commands reach it', esc(cmdTxt)],
+    !/STORAGE|SURVIVAL/.test(mode) && cmpVer(u.fw, cfg.wifiOtaMinFw) >= 0 ? ['A firmware update would install', esc(updateEta(u).txt)] : null,
     sun ? [sun.toDay ? 'Switches to day' : 'Switches to night', `${at(sun.t)} <span class="faint">· ${inT(sun.t)} · sun crosses ${SUN_THRESHOLD}°</span>`] : null
   ];
 }
@@ -789,7 +812,7 @@ function issuesFor(u){
   }
   if (u.wifi.s === 'fail') add(2, 'WiFi failing', `${u.wifi.why}${u.wifi.ssid ? ` · '${u.wifi.ssid}'` : ''}${u.wifi.t ? ` · ${ago(u.wifi.t)}` : ''}`, [['creds','Push creds'], ['wifitest','Test']]);
   else if (u.wifi.s === 'pending') add(0, 'WiFi check pending', u.wifi.why);
-  if (/queued for next daylight/i.test(u.upd)) add(0, 'Update queued', 'Runs at the unit\'s next daylight wake.');
+  if (/queued for next daylight/i.test(u.upd)) add(0, 'Update queued', cmpVer(u.fw, cfg.nightUpdMinFw) >= 0 ? 'The battery was too low to update at night. Runs at dawn, or on a night wake once the battery recovers.' : 'Runs at the unit\'s next daylight wake.');
   if (/probation/i.test(u.upd)) add(0, 'Update on probation', 'New firmware is running on probation. Check it reports normally after the next reboot.', [['status','Status']]);
   if (u.rsrp != null && u.rsrp < -110 && !u.offline) add(1, 'Weak signal', `RSRP ${u.rsrp} dBm`, [['bandscan','Band scan']]);
   if ((u.txf ?? 0) >= 5) add(1, 'Transmit failures', `${u.txf} failed sends recently`);
@@ -809,6 +832,25 @@ async function getJSON(params){
   const url = new URL(cfg.endpoint);
   Object.entries(Object.assign({token: cfg.token}, params)).forEach(([k,v]) => url.searchParams.set(k, v));
   const r = await fetch(url, {redirect:'follow'});
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || 'request failed');
+  return j;
+}
+// GS72: edit a unit's Fleet Settings cells (and push them). set = {lat, force, apn, pass, …}; push = 'settings' | 'endpoint' | ''.
+async function setCfg(id, set, push){
+  const j = await postJSON({cmd:'dash_setcfg', station:id}, {set, push});
+  const u = BY[id], col = {lat:'Lat',lon:'Lon',chem:'Chem',force:'Force',psm:'PSM',day:'Day (s)',night:'Night (s)',host:'Host',port:'Port',user:'User',apn:'APN',tw:'T-Wind',ts:'T-Stat',tc:'T-Cmd',dirOffset:'Dir Offset (°)'};
+  if (u) Object.entries(set).forEach(([k,v]) => { if (col[k]) u.s[col[k]] = String(v); });
+  CMDLOG.unshift({t:Date.now(), station:id, c:'settings: ' + Object.keys(set).map(k => k === 'pass' ? 'pass=••••' : k + '=' + set[k]).join(' '), ok:true, msg: j.pushed ? 'saved in the sheet + sent (' + j.pushed + ')' : 'saved in the sheet'});
+  CMDLOG = CMDLOG.slice(0, 100); store.set(LOG_KEY, CMDLOG); renderCmdLog();
+  return j;
+}
+// POST a JSON body (text/plain, so no CORS preflight). Needs GS71+, which routes ?cmd=dash… POSTs to the dashboard handler.
+async function postJSON(params, body){
+  const url = new URL(cfg.endpoint);
+  Object.entries(Object.assign({token: cfg.token}, params)).forEach(([k,v]) => url.searchParams.set(k, v));
+  const r = await fetch(url, {method:'POST', redirect:'follow', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(body)});
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const j = await r.json();
   if (!j.ok) throw new Error(j.error || 'request failed');
@@ -873,6 +915,7 @@ async function sendMany(ids, c, label){
   return ok;
 }
 
+const KEEP_OPEN = Symbol('keep');   // a __collect() that returns this keeps the dialog open (validation error shown)
 function modal(html, {onOpen}={}){
   return new Promise(res => {
     const bg = $('#modalBg'), m = $('#modal'); m.innerHTML = html; bg.classList.add('on');
@@ -880,7 +923,7 @@ function modal(html, {onOpen}={}){
     const key = e => { if (e.key === 'Escape') close(null); };
     document.addEventListener('keydown', key);
     m.querySelectorAll('[data-close]').forEach(b => b.onclick = () => close(null));
-    m.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => { if (b.disabled) return; close(m.__collect ? m.__collect() : true); });
+    m.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => { if (b.disabled) return; const v = m.__collect ? m.__collect() : true; if (v === KEEP_OPEN) return; close(v); });
     bg.onclick = e => { if (e.target === bg) close(null); };
     addEyes(m);
     onOpen && onOpen(m);
@@ -920,12 +963,14 @@ const ACT = {
     const warn = list.filter(u => u.path !== 'remote' && u.path !== 'current');
     const ok = await confirmAction({ title:`Update ${list.length} unit${list.length===1?'':'s'} to ${v}?`,
       body:`<div class="muted">Each unit downloads the signed image over WiFi, installs it, reboots, and runs on probation until it reports in.</div>
-        <ul>${list.map(u=>`<li>${esc(u.label)} <span class="faint mono">${esc(u.fw)}</span> ${u.path!=='remote'?pathChip(u.path):''}</li>`).join('')}</ul>
+        <ul>${list.map(u=>`<li>${esc(u.label)} <span class="faint mono">${esc(u.fw)}</span> ${u.path!=='remote'?pathChip(u.path):''}<div class="faint small">Installs ${esc(updateEta(u).txt)}</div></li>`).join('')}</ul>
         ${warn.length ? `<div class="banner" style="margin:8px 0 0">${warn.length} unit${warn.length===1?' isn\'t':'s aren\'t'} marked remote-ready. Their update may fail.</div>`:''}
         <div class="faint mono" style="font-size:11.5px;overflow-wrap:anywhere;margin-top:8px">${esc(otaUrl(v))}</div>`,
       ok:`Send update` });
     if (!ok) return;
-    return sendMany(list.map(u=>u.id), 'wifiupdate=' + otaUrl(v), 'Firmware update');
+    const n = await sendMany(list.map(u=>u.id), 'wifiupdate=' + otaUrl(v), 'Firmware update');
+    if (n && list.length === 1) toast(`${list[0].label}: installs ${updateEta(list[0]).txt}.`, 7000);
+    return n;
   },
   async creds(ids){
     const pre = ids.length === 1 ? (BY[ids[0]].ssid || '') : '';
@@ -965,10 +1010,11 @@ const ACT = {
       // The shared command feed keeps only its latest value, so give each unit time to collect the creds,
       // then send ONE self-contained update command (wifiget = network + password + file, like the hotspot method).
       for (let s = 20; s > 0; s--) { toast(`Waiting ${s} s so the unit can collect the WiFi details before the update…`, 1500); await sleep(1000); }
-      // Firmware: wifiget is refused at night; wifiupdate is queued in NVS and runs at the next daylight wake.
-      const night = ids.filter(id => /NIGHT|ECO|SURVIVAL/i.test(BY[id]?.mode || '')), day = ids.filter(id => !night.includes(id));
+      // Firmware: wifiget runs on the next check-in by day, and at night on V7.4.0+ with a healthy battery.
+      // Otherwise it's refused, so those units get wifiupdate, which the firmware queues in NVS for later.
+      const night = ids.filter(id => BY[id] && !updateEta(BY[id]).now), day = ids.filter(id => !night.includes(id));
       if (day.length) await sendMany(day, `wifiget=${res.ssid}|${res.pw}|${otaUrl(cfg.latestFw)}`, 'Firmware update over WiFi');
-      if (night.length){ if (day.length) await sleep(1500); await sendMany(night, 'wifiupdate=' + otaUrl(cfg.latestFw), 'Firmware update (queued for daylight)'); toast(`${night.length} unit${night.length===1?' is':'s are'} in night mode: the update is queued and runs at the next daylight wake.`, 7000); }
+      if (night.length){ if (day.length) await sleep(1500); await sendMany(night, 'wifiupdate=' + otaUrl(cfg.latestFw), 'Firmware update (queued for daylight)'); toast(night.length === 1 ? `${BY[night[0]].label} can't update yet: installs ${updateEta(BY[night[0]]).txt}.` : `${night.length} units can't update yet (night or low battery): the update is queued and runs later.`, 7000); }
     }
     if (n && ids.length === 1) watchWifi(ids[0], t0, 'creds', res.ssid);
   },
@@ -1026,7 +1072,115 @@ const ACT = {
       <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-ok>Send</button></div>`,
       {onOpen:m=>m.__collect=()=>m.querySelector('#mOff').value});
     if (r == null || r === '') return;
+    for (const id of ids) { try { await setCfg(id, {dirOffset: Math.round(+r)}, ''); } catch(e){ if (!/unknown cmd/.test(e.message)) toast(`${BY[id]?.label || id}: sheet not updated: ${e.message}`, 6000); } }
     return sendMany(ids, 'diroffset=' + Math.round(+r), 'Dir offset');
+  },
+  async settings(ids){
+    const u = BY[ids[0]]; if (!u) return;
+    if (SOURCE !== 'live') return toast('Connect live data in Setup first');
+    const S = u.s, F = u.full || {};
+    const chemNow = v => v === '' || v == null ? '' : /lfp|lifepo|^1/i.test(String(v)) ? '1' : '0';
+    const fields = [
+      // key, label, sheet column, reported column, type, extra
+      ['lat','Latitude','Lat','rep Lat','number','step="0.0001" min="-90" max="90"', 'Sets sunrise/sunset for day/night switching.'],
+      ['lon','Longitude','Lon','rep Lon','number','step="0.0001" min="-180" max="180"'],
+      ['chem','Battery chemistry','Chem','rep Chem','chem','', 'Sets the ECO and survival voltages. Change it before swapping the pack.'],
+      ['force','Day / night mode','Force','rep Force','force',''],
+      ['psm','Modem power saving (PSM)','PSM','rep PSM','psm',''],
+      ['day','Day send interval (s)','Day (s)','rep Day','number','step="1" min="60" max="300"', '60–300 s. Shorter uses more battery.'],
+      ['night','Night wake interval (s)','Night (s)','rep Night','number','step="1" min="60" max="1800"', '60–1800 s.'],
+      ['dirOffset','Wind direction offset (°)','Dir Offset (°)','','number','step="1" min="-359" max="359"', 'Added to the reported direction so it reads true north.']
+    ];
+    const ep = [
+      ['host','Broker host','Host','rep Host','text','maxlength="79"', 'e.g. io.adafruit.com'],
+      ['port','Port','Port','rep Port','number','step="1" min="1" max="65535"'],
+      ['user','Username (Adafruit IO user)','User','rep User','text','maxlength="79"'],
+      ['pass','Key / password (Adafruit IO key)','','','password','maxlength="79"', 'Never shown. Leave blank to keep the current key.'],
+      ['apn','APN','APN','rep APN','text','maxlength="79"', 'The SIM provider\'s access point name.'],
+      ['tw','Wind topic','T-Wind','rep T-Wind','text','maxlength="79"'],
+      ['ts','Status topic','T-Stat','rep T-Stat','text','maxlength="79"'],
+      ['tc','Command topic','T-Cmd','rep T-Cmd','text','maxlength="79"']
+    ];
+    const cur = f => f[4] === 'chem' ? chemNow(S[f[2]]) : String(S[f[2]] ?? '').trim();
+    const repV = f => { if (!f[3]) return ''; let v = String(S[f[3]] ?? '').trim(); if (f[4] === 'chem' && v !== '') v = chemNow(v) === '1' ? 'LiFePO4' : 'Li-ion';
+      if (f[4] === 'force' && v !== '') v = {0:'auto',1:'forced day',2:'forced night'}[v] || v; if (f[4] === 'psm' && v !== '') v = v === '1' ? 'on' : 'off'; return v; };
+    const input = f => {
+      const v = esc(cur(f)), id = 'sf_' + f[0];
+      if (f[4] === 'chem') return `<select id="${id}"><option value="">(not set)</option><option value="0" ${v==='0'?'selected':''}>Li-ion</option><option value="1" ${v==='1'?'selected':''}>LiFePO4</option></select>`;
+      if (f[4] === 'force') return `<select id="${id}"><option value="0" ${v!=='1'&&v!=='2'?'selected':''}>Auto (by the sun)</option><option value="1" ${v==='1'?'selected':''}>Force day mode</option><option value="2" ${v==='2'?'selected':''}>Force night mode</option></select>`;
+      if (f[4] === 'psm') return `<select id="${id}"><option value="">(not set)</option><option value="0" ${v==='0'?'selected':''}>Off</option><option value="1" ${v==='1'?'selected':''}>On</option></select>`;
+      if (f[4] === 'password') return `<input type="password" id="${id}" ${f[5]} placeholder="unchanged" autocomplete="new-password">`;
+      return `<input type="${f[4]}" id="${id}" value="${v}" ${f[5]} autocapitalize="off" autocorrect="off" spellcheck="false">`;
+    };
+    const row = f => { const r = repV(f), c = f[4] === 'password' ? '' : cur(f);
+      const diff = r !== '' && f[4] !== 'chem' && f[4] !== 'force' && f[4] !== 'psm' && c !== '' && String(r) !== String(c) && !(f[4]==='number' && Math.abs(+r - +c) < 1e-4);
+      return `<label class="field"><span>${esc(f[1])}${r !== '' ? ` <span class="faint">· unit reports <span class="mono">${esc(r)}</span></span>${diff ? ' <span class="chip warn">not applied yet</span>' : ''}` : ''}</span>${input(f)}${f[6] ? `<span class="faint small">${esc(f[6])}</span>` : ''}</label>`; };
+    const sync = S.Sync ? `<div class="faint small">Sheet sync: ${esc(S.Sync)}</div>` : '';
+    const res = await modal(`<h2>Settings · ${esc(u.label)}</h2>
+      <div class="muted">Saved to the unit's row in Fleet Settings (the sheet stays the master copy), then sent to the unit. It applies them at its next check-in and reports them back.</div>${sync}
+      <div class="stack" style="margin-top:10px;max-height:62vh;overflow:auto;padding-right:4px">
+        <h3 style="margin:6px 0 0">Location, power and schedule</h3>
+        <div class="grid g2" style="gap:8px 14px">${fields.map(row).join('')}</div>
+        <details id="sfEp" style="margin-top:6px"><summary style="cursor:pointer"><b>Data destination: APN, broker and Adafruit IO key</b> <span class="faint">${esc(F['Broker host'] || S['rep Host'] || '')}</span></summary>
+          <div class="banner" style="margin:8px 0">Changing these can cut the unit off. The unit tries the new destination and goes back to its last working one by itself after 5 failed sends. The key travels in plain text on the command feed.</div>
+          <div class="grid g2" style="gap:8px 14px">${ep.map(row).join('')}</div>
+          <label class="inline" style="margin-top:6px"><input type="checkbox" id="sfPushEp"> Send the new destination to the unit now</label>
+          <div class="faint small">Unticked: saved in the sheet only (use Push Endpoint there later).</div>
+        </details>
+        <div id="sfErr" class="faint"></div>
+      </div>
+      <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-ok>Save</button></div>`,
+      { onOpen: m => {
+        m.__collect = () => {
+          const set = {}, all = [...fields, ...ep];
+          for (const f of all) { const el = m.querySelector('#sf_' + f[0]); if (!el) continue; const v = el.value.trim();
+            if (f[4] === 'password') { if (el.value) set.pass = el.value; continue; }
+            if (v !== cur(f) && !(v === '' && cur(f) === '')) set[f[0]] = f[4] === 'number' ? (v === '' ? '' : +v) : v; }
+          const bad = Object.entries(set).find(([k,v]) => v === '' && k !== 'apn' && k !== 'user');
+          if (bad) { m.querySelector('#sfErr').innerHTML = `<span style="color:var(--bad)">${esc(bad[0])} can't be blank.</span>`; return KEEP_OPEN; }
+          const pipe = Object.entries(set).find(([k,v]) => /\|/.test(String(v)));
+          if (pipe) { m.querySelector('#sfErr').innerHTML = `<span style="color:var(--bad)">${esc(pipe[0])} can't contain |.</span>`; return KEEP_OPEN; }
+          for (const f of all) { const el = m.querySelector('#sf_' + f[0]); if (el && el.type === 'number' && el.value !== '' && !el.checkValidity()) { m.querySelector('#sfErr').innerHTML = `<span style="color:var(--bad)">${esc(f[1])}: ${esc(el.validationMessage)}</span>`; return KEEP_OPEN; } }
+          return { set, pushEp: m.querySelector('#sfPushEp').checked };
+        };
+      }});
+    if (!res) return;
+    const keys = Object.keys(res.set);
+    if (!keys.length) return toast('Nothing changed.');
+    const epKeys = keys.filter(k => ep.some(f => f[0] === k)), stKeys = keys.filter(k => ['lat','lon','chem','force','psm','day','night'].includes(k));
+    if (epKeys.length && res.pushEp && !await confirmAction({ title:`Send a new data destination to ${u.label}?`, danger:true, ok:'Send it',
+      body:`<div>Changing: <b>${esc(epKeys.map(k => k === 'pass' ? 'key / password' : k).join(', '))}</b></div><div class="muted" style="margin-top:8px">If it's wrong the unit can't send data until it falls back to its last working destination, after 5 failed sends (5–25 min by day, longer at night).</div>` })) return;
+    const push = epKeys.length && res.pushEp ? 'endpoint' : stKeys.length ? 'settings' : '';
+    try {
+      const j = await setCfg(u.id, res.set, push);
+      const later = push === 'endpoint' && stKeys.length ? ' The other settings follow within about 10 minutes (one command at a time on the shared feed).' : '';
+      toast(`Saved: ${j.wrote.join(', ')}.${j.pushed ? ` Sent to the unit (${j.pushed}); it applies at its next check-in.` : epKeys.length && !res.pushEp ? ' Destination saved in the sheet only.' : ''}${later}`, 8000);
+      if (res.set.dirOffset !== undefined && res.set.dirOffset !== '') await sendMany([u.id], 'diroffset=' + Math.round(+res.set.dirOffset), 'Dir offset');
+      loadData(true);
+    } catch(e){ toast((/^saved, but/.test(e.message) ? 'Settings ' : 'Settings not saved: ') + e.message + (/unknown cmd/.test(e.message) ? ' (update Apps Script to GS72)' : ''), 9000); if (/^saved, but/.test(e.message)) loadData(true); }
+  },
+  async daymode(ids){
+    const u = BY[ids[0]], cur = String(u?.s.Force || '0');
+    const opt = (v, t, d) => `<button data-v="${v}" aria-pressed="${cur === v}" style="text-align:left;display:block;width:100%;margin:4px 0" class="btn"><b>${t}</b><div class="faint small">${d}</div></button>`;
+    const r = await modal(`<h2>Day / night mode · ${esc(u?.label || ids.length + ' units')}</h2>
+      <div class="muted">Normally the unit switches by the sun: day mode from dawn to dusk (sun above ${SUN_THRESHOLD}°). Forcing a mode stays on until you set it back to Auto.</div>
+      <div id="mDm" style="margin-top:10px">
+        ${opt('0', 'Auto (by the sun)', 'Day mode in daylight, night mode after dusk. The normal setting.')}
+        ${opt('1', 'Force day mode', 'Stays connected and sends every minute, day and night. Uses far more battery: keep it for testing or a short job.')}
+        ${opt('2', 'Force night mode', 'Sleeps and wakes every few minutes, even in daylight. Saves battery. Commands then only arrive at each wake.')}
+      </div>
+      <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-ok>Send</button></div>`,
+      {onOpen:m=>{ let v=cur; m.querySelectorAll('#mDm button').forEach(b=>b.onclick=()=>{ v=b.dataset.v; m.querySelectorAll('#mDm button').forEach(x=>x.setAttribute('aria-pressed', x===b)); }); m.__collect=()=>v; }});
+    if (r == null || r === false) return;
+    // GS72: through the sheet's Force cell, so the 10-min reconcile doesn't push the old value back.
+    let n = 0;
+    for (const id of ids) {
+      try { await setCfg(id, {force:+r}, 'settings'); n++; }
+      catch(e){ if (/unknown cmd/.test(e.message)) { toast('Apps Script is older than GS72: sending force= directly. The sheet\'s Force column will push its own value back, so change it there too.', 9000); n += await sendMany([id], 'force=' + r, 'Force mode'); }
+        else toast(`${BY[id]?.label || id}: ${e.message}`, 6000); }
+    }
+    if (n) toast(`Sent. It takes effect when the unit next checks in (${u ? updateEta(u).now ? 'see Next check-in' : 'next wake' : 'next wake'}); the Settings matrix shows Force once the unit reports it.`, 6000);
+    return n;
   },
   async backhaul(ids){
     const r = await modal(`<h2>Backhaul mode</h2><div class="muted">How the unit sends data. "Auto" prefers WiFi and falls back to cellular.</div>
@@ -1151,10 +1305,13 @@ function renderUnitTable(){
 function updateBulk(){ const n = SEL.size; $('#bulkBar').classList.toggle('on', n>0); $('#bulkN').textContent = `${n} selected`; }
 
 /* ===================== render: unit ===================== */
-let CUR = store.get('fleetConsole.unit', null), hParam = 'batt', hRange = 7, hCmp = '';
+const HIST_PREF = Object.assign({p:'batt', p2:''}, store.get('fleetConsole.hist.v1', {}));
+let CUR = store.get('fleetConsole.unit', null), hParam = HIST_PREF.p, hParam2 = HIST_PREF.p2, hRange = 7, hCmp = '';
+const saveHistPref = () => store.set('fleetConsole.hist.v1', {p:hParam, p2:hParam2});
 const setCur = id => { CUR = id; store.set('fleetConsole.unit', id); };
 const PARAMS = [
   {k:'batt', t:'Battery V', unit:'V', hist:'Battery (V)', st:'Batt V', dp:3},
+  {k:'pct', t:'Battery %', unit:'%', hist:'Battery (%)', st:'Batt %', dp:0},
   {k:'chg', t:'Charge current', unit:'mA', st:'Peak chg mA', dp:0},
   {k:'rsrp', t:'RSRP', unit:'dBm', st:'RSRP', dp:0},
   {k:'cinr', t:'CINR', unit:'dB', st:'CINR', dp:0},
@@ -1172,6 +1329,56 @@ function renderUnitPicker(){
   if (!CUR || !BY[CUR]) CUR = ([...sorted].sort((a,b)=>b.sev-a.sev)[0] || sorted[0])?.id;
   $('#uPick').value = CUR; $('#hCmp').value = hCmp;
   if (!$('#hParam').children.length) $('#hParam').innerHTML = PARAMS.map(p=>`<button data-p="${p.k}" aria-pressed="${p.k===hParam}">${p.t}</button>`).join('');
+  if ($('#hParam2').options.length < 2) { $('#hParam2').innerHTML = '<option value="">— none —</option>' + PARAMS.filter(p => p.k !== 'boots').map(p => `<option value="${p.k}">${esc(p.t)}${p.unit ? ' (' + esc(p.unit) + ')' : ''}</option>`).join(''); $('#hParam2').value = hParam2; }
+}
+/* --- bring-up history (Bring-up Log tab, GS71+) --- */
+document.addEventListener('click', e => { if (e.target.closest('#uBuReload')) renderBringupHist(true); });
+const BU_CACHE = new Map();
+async function renderBringupHist(force){
+  const id = CUR, el = $('#uBringup'); if (!el || !id) return;
+  if (SOURCE !== 'live') { el.innerHTML = '<span class="faint">Connect live data in Setup to see bring-up records.</span>'; return; }
+  if (force) BU_CACHE.delete(id);
+  if (!BU_CACHE.has(id)) {
+    el.innerHTML = '<span class="faint">Loading…</span>';
+    try { BU_CACHE.set(id, (await getJSON({cmd:'dash_bringuplog', station:id})).rows || []); }
+    catch(e){ el.innerHTML = `<span class="faint">Couldn't load: ${esc(e.message)}${/unknown cmd/.test(e.message) ? ' (update Apps Script to GS71)' : ''}</span>`; return; }
+  }
+  if (CUR !== id) return;
+  const rows = BU_CACHE.get(id);
+  if (!rows.length) { el.innerHTML = '<span class="faint">No bring-up records for this unit. They\'re saved when a test run finishes in the Bring-up tab, and at sign-off.</span>'; return; }
+  el.innerHTML = rows.map((r, i) => {
+    let res = {}; try { res = JSON.parse(r.Details || '{}'); } catch(e){}
+    const v = String(r.Verdict || ''), chip = v === 'PASS' ? '<span class="chip good">All pass</span>' : v ? `<span class="chip bad">${esc(v)}</span>` : '<span class="chip">no verdict</span>';
+    const names = Object.keys(res);
+    return `<details class="bu" ${i === 0 ? 'open' : ''}><summary class="row" style="cursor:pointer;gap:8px;padding:6px 0">
+        <b>${esc(fmtTime(Date.parse(r.When)))}</b> <span class="chip">${esc(r.Stage || '?')}</span> ${chip}
+        <span class="faint">${r.Passed || 0} passed · ${r.Failed || 0} failed · ${r['Not run'] || 0} not run</span>
+        <span class="faint mono">${esc(r['Test FW'] || '')}${r['Production FW'] ? ' → ' + esc(r['Production FW']) : ''}</span>${r.Tester ? `<span class="faint">· ${esc(r.Tester)}</span>` : ''}</summary>
+      ${r['Failed tests'] ? `<div style="color:var(--bad);margin:2px 0 6px">Failed: ${esc(r['Failed tests'])}</div>` : ''}
+      <dl class="kv">${kv([
+        ['ICCID / IMEI', r.ICCID || r.IMEI ? `<span class="mono">${esc(String(r.ICCID || '—').replace(/^'/, ''))} · ${esc(String(r.IMEI || '—').replace(/^'/, ''))}</span>` : null],
+        ['Sensor', r.Sensor ? esc(r.Sensor) : null],
+        ['Signal', r.RSRP || r.CINR ? `RSRP ${esc(r.RSRP || '—')} · CINR ${esc(r.CINR || '—')}` : null],
+        ['Battery / charge', r['Batt V'] || r['Charge mA'] ? `${esc(r['Batt V'] || '—')} V · ${esc(r['Charge mA'] || '—')} mA` : null],
+        ['Config pushed', r['Config pushed'] ? `<span class="mono small">${esc(r['Config pushed'])}</span>` : null],
+        ['Cloud check', r['Cloud check'] ? esc(r['Cloud check']) : null]
+      ].filter(x => x[1] != null))}</dl>
+      ${names.length ? `<div class="row" style="flex-wrap:wrap;gap:4px;margin:6px 0">${names.map(n => `<span class="chip ${res[n]==='PASS'?'good':res[n]==='FAIL'?'bad':''}" title="${esc(res[n])}">${esc(n)}</span>`).join('')}</div>` : ''}
+      ${r.logLen ? `<button class="btn sm" data-bulog="${r.row}">Serial transcript</button>` : '<span class="faint small">No transcript saved with this record.</span>'}
+    </details>`; }).join('');
+  el.querySelectorAll('[data-bulog]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try {
+      const j = await getJSON({cmd:'dash_bringuplog', row: b.dataset.bulog});
+      if (j.station !== id) throw new Error('row belongs to another unit');
+      const name = `bringup_${id}_${b.dataset.bulog}.txt`;
+      await modal(`<h2>Bring-up transcript · ${esc(BY[id]?.label || id)}</h2>
+        <pre class="mono" style="max-height:60vh;overflow:auto;font-size:11.5px;white-space:pre-wrap;background:var(--surface-2);padding:8px;border-radius:6px">${esc(j.log)}</pre>
+        <div class="acts"><button class="btn" id="buDl">Download</button><button class="btn pri" data-close>Close</button></div>`,
+        { onOpen: m => { m.querySelector('#buDl').onclick = () => download(name, j.log); } });
+    } catch(e){ toast('Transcript: ' + e.message, 5000); }
+    b.disabled = false;
+  });
 }
 function kv(pairs){ return pairs.filter(Boolean).map(([k,v]) => `<dt>${esc(k)}</dt><dd>${v ?? '<span class="faint">—</span>'}</dd>`).join(''); }
 const nr = '<span class="faint">not reported yet</span>';
@@ -1222,7 +1429,8 @@ function renderUnit(){
     ['Last seen', `${ago(u.lastSeen)} <span class="faint">· ${fmtTime(u.lastSeen)}</span>`],
     ...wakeInfo(u)
   ]);
-  const A = [['rename','Rename'],['status','Request status'],['update',`Update to ${cfg.latestFw}`, !u.behind],['creds','Push WiFi creds'],['bandscan','Band scan'],['iccid','Request SIM ICCID', false, false, cmpVer(u.fw, cfg.iccidMinFw) < 0 ? `Needs firmware ${cfg.iccidMinFw}+` : ''],['diroffset','Dir offset'],['backhaul','Backhaul'],['restart','Restart','',1],['storage','Storage','',1],['revert','Revert firmware','',1]];
+  renderBringupHist();
+  const A = [['settings','Settings…'],['rename','Rename'],['status','Request status'],['update',`Update to ${cfg.latestFw}`, !u.behind],['creds','Push WiFi creds'],['bandscan','Band scan'],['iccid','Request SIM ICCID', false, false, cmpVer(u.fw, cfg.iccidMinFw) < 0 ? `Needs firmware ${cfg.iccidMinFw}+` : ''],['diroffset','Dir offset'],['backhaul','Backhaul'],['daymode', u.s.Force && u.s.Force !== '0' ? `Day/night: forced ${u.s.Force === '1' ? 'day' : 'night'}` : 'Day/night mode'],['restart','Restart','',1],['storage','Storage','',1],['revert','Revert firmware','',1]];
   if (u.storage) A.splice(A.findIndex(x => x[0]==='storage'),1,['unstore','Unpark']);
   $('#uActions').innerHTML = A.map(([a,l,dis,d,tip]) => `<button class="btn ${d?'danger':''} ${a==='update'&&u.path==='remote'?'pri':''}" data-ua="${a}" ${dis?'disabled title="Already on latest"':''} ${tip?`title="${esc(tip)}"`:''}>${esc(l)}${tip?' <span class="faint" style="font-size:11.5px">· '+esc(cfg.iccidMinFw)+'+</span>':''}</button>`).join('');
   $('#uActNote').textContent = (SOURCE==='live' || cfg.route==='aio') ? 'Commands go out on the next wake. Units check the command feed each cycle.' : 'Showing the built-in snapshot. Connect live data in Setup to send commands.';
@@ -1261,13 +1469,18 @@ async function seriesFor(id, p, t0, days = hRange){
 }
 async function renderHistory(){
   const u = BY[CUR]; if (!u) return;
-  const p = PARAMS.find(x=>x.k===hParam), t0 = NOW - hRange*864e5, token = Symbol(); renderHistory.tok = token;
+  const p = PARAMS.find(x=>x.k===hParam) || PARAMS[0], t0 = NOW - hRange*864e5, token = Symbol(); renderHistory.tok = token;
+  const p2 = hParam2 && hParam2 !== p.k ? PARAMS.find(x => x.k === hParam2) : null;
   const A = await seriesFor(u.id, p, t0), B = hCmp && hCmp !== u.id ? await seriesFor(hCmp, p, t0) : null;
+  const A2 = p2 ? await seriesFor(u.id, p2, t0) : null, B2 = p2 && B ? await seriesFor(hCmp, p2, t0) : null;
   if (renderHistory.tok !== token) return;
   const refs = p.k==='batt' ? [{v:u.eco ?? (u.chem==='Li-ion'?3.6:3.15), c:'ref-good', t:'ECO'}, {v:u.surv ?? (u.chem==='Li-ion'?3.3:3.05), c:'ref-bad', t:'Survival'}] : [];
-  const series = [{name:u.label, pts:A, cls:'s-a'}]; if (B) series.push({name:BY[hCmp].label, pts:B, cls:'s-b'});
-  lineChart($('#hChart'), series, {t0, t1:NOW, unit:p.unit, dp:p.dp, refs, step: p.k==='boots'});
-  $('#hLegend').innerHTML = series.map(s=>`<span><svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" class="${s.cls}"/></svg> ${esc(s.name)} · ${s.pts.length} pts</span>`).join('') + refs.map(r=>`<span><svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" class="${r.c}" stroke-width="1.5"/></svg> ${r.t} ${r.v} V</span>`).join('');
+  const nm = (label, q) => p2 ? `${label} · ${q.t}` : label;
+  const series = [{name:nm(u.label, p), pts:A, cls:'s-a'}]; if (B) series.push({name:nm(BY[hCmp].label, p), pts:B, cls:'s-b'});
+  if (p2) { series.push({name:nm(u.label, p2), pts:A2, cls:'s-r', axis:'R', unit:p2.unit, dp:p2.dp});
+    if (B2) series.push({name:nm(BY[hCmp].label, p2), pts:B2, cls:'s-r2', axis:'R', unit:p2.unit, dp:p2.dp}); }
+  lineChart($('#hChart'), series, {t0, t1:NOW, unit:p.unit, dp:p.dp, refs, step: p.k==='boots', unitR: p2?.unit, dpR: p2?.dp});
+  $('#hLegend').innerHTML = series.map(s=>`<span><svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" class="${s.cls}"/></svg> ${esc(s.name)}${p2 ? ` <span class="faint">(${s.axis === 'R' ? 'right' : 'left'} axis)</span>` : ''} · ${s.pts.length} pts</span>`).join('') + refs.map(r=>`<span><svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" class="${r.c}" stroke-width="1.5"/></svg> ${r.t} ${r.v} V</span>`).join('');
   $('#hSrc').textContent = SOURCE==='live' ? (p.hist ? 'hourly History + Status Log' : 'Status Log (kept 7 days)') : 'snapshot: status rows only. Connect live data for full history';
 }
 
@@ -1276,22 +1489,26 @@ function niceTicks(lo, hi, n){ const span = hi-lo, step0 = span/n, mag = Math.po
 function lineChart(el, series, o){
   const all = series.flatMap(s=>s.pts);
   if (!all.length){ el.innerHTML = '<div class="empty" style="padding-top:100px">No data for this unit in this range.</div>'; return; }
-  const W = Math.max(320, el.clientWidth || 700), H = 260, m = {l:52, r:14, t:12, b:26};
-  let y0 = Math.min(...all.map(p=>p[1]), ...o.refs.map(r=>r.v)), y1 = Math.max(...all.map(p=>p[1]), ...o.refs.map(r=>r.v));
-  if (y0 === y1){ y0 -= 1; y1 += 1; } const pad = (y1-y0)*.08; y0 -= pad; y1 += pad;
-  const X = t => m.l + (t-o.t0)/(o.t1-o.t0)*(W-m.l-m.r), Y = v => H-m.b - (v-y0)/(y1-y0)*(H-m.t-m.b);
-  const yt = niceTicks(y0, y1, 5), span = o.t1-o.t0, xt = [];
+  const hasR = series.some(s => s.axis === 'R'), W = Math.max(320, el.clientWidth || 700), H = 260, m = {l:52, r: hasR ? 52 : 14, t:14, b:26};
+  const range = (pts, refs) => { let a = Math.min(...pts.map(p=>p[1]), ...refs.map(r=>r.v)), b = Math.max(...pts.map(p=>p[1]), ...refs.map(r=>r.v));
+    if (!isFinite(a)) { a = 0; b = 1; } if (a === b){ a -= 1; b += 1; } const pad = (b-a)*.08; return [a - pad, b + pad]; };
+  const [y0, y1] = range(series.filter(s => s.axis !== 'R').flatMap(s => s.pts), o.refs), [r0, r1] = hasR ? range(series.filter(s => s.axis === 'R').flatMap(s => s.pts), []) : [0, 1];
+  const X = t => m.l + (t-o.t0)/(o.t1-o.t0)*(W-m.l-m.r), Y = v => H-m.b - (v-y0)/(y1-y0)*(H-m.t-m.b), YR = v => H-m.b - (v-r0)/(r1-r0)*(H-m.t-m.b);
+  const yt = niceTicks(y0, y1, 5), rt = hasR ? niceTicks(r0, r1, 5) : [], span = o.t1-o.t0, xt = [];
   for (let i=0;i<=5;i++) xt.push(o.t0 + span*i/5);
   const xf = t => span <= 2*864e5 ? new Date(t).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : new Date(t).toLocaleDateString([], {day:'numeric',month:'short'});
   const gap = Math.max(3*36e5, span/40);
-  const path = pts => { let d='', prev=null; for (const [t,v] of pts){ d += (prev==null || t-prev > gap ? 'M' : 'L') + X(t).toFixed(1) + ',' + Y(v).toFixed(1); if (o.step) d += 'h0'; prev = t; } return d; };
-  const dots = s => s.pts.length < 40 ? s.pts.map(([t,v])=>`<circle cx="${X(t).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="2.4" class="${s.cls}" style="fill:var(--surface)${s.color?';stroke:'+s.color:''}"/>`).join('') : '';
+  const yOf = s => s.axis === 'R' ? YR : Y;
+  const path = s => { const Yf = yOf(s); let d='', prev=null; for (const [t,v] of s.pts){ d += (prev==null || t-prev > gap ? 'M' : 'L') + X(t).toFixed(1) + ',' + Yf(v).toFixed(1); if (o.step) d += 'h0'; prev = t; } return d; };
+  const dots = s => s.pts.length < 40 ? s.pts.map(([t,v])=>`<circle cx="${X(t).toFixed(1)}" cy="${yOf(s)(v).toFixed(1)}" r="2.4" class="${s.cls}" style="fill:var(--surface)${s.color?';stroke:'+s.color:''}"/>`).join('') : '';
+  const dpR = o.dpR ?? o.dp;
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="History chart">
     <g class="axis">${yt.map(v=>`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${m.l-6}" y="${Y(v)+4}" text-anchor="end">${v.toFixed(o.dp>2?2:o.dp)}</text>`).join('')}
       ${xt.map(t=>`<text x="${X(t)}" y="${H-8}" text-anchor="middle">${xf(t)}</text>`).join('')}
-      <text x="${m.l}" y="${m.t-2}" style="font-size:10.5px">${esc(o.unit)}</text></g>
+      <text x="${m.l}" y="${m.t-2}" style="font-size:10.5px">${esc(o.unit)}</text>
+      ${hasR ? rt.map(v=>`<text x="${W-m.r+6}" y="${YR(v)+4}" text-anchor="start" class="ax-r">${v.toFixed(dpR>2?2:dpR)}</text>`).join('') + `<text x="${W-m.r}" y="${m.t-2}" text-anchor="end" class="ax-r" style="font-size:10.5px">${esc(o.unitR || '')}</text>` : ''}</g>
     ${o.refs.map(r=>`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(r.v)}" y2="${Y(r.v)}" class="${r.c}" stroke-width="1.2"/>`).join('')}
-    ${series.map(s=>`<path d="${path(s.pts)}" class="${s.cls}" ${s.color?`style="stroke:${s.color}"`:''}/>${dots(s)}`).join('')}
+    ${series.map(s=>`<path d="${path(s)}" class="${s.cls}" ${s.color?`style="stroke:${s.color}"`:''}/>${dots(s)}`).join('')}
     <line id="hx" y1="${m.t}" y2="${H-m.b}" stroke="var(--line-2)" style="display:none"/>
     <rect x="${m.l}" y="${m.t}" width="${W-m.l-m.r}" height="${H-m.t-m.b}" fill="transparent" id="hov"/></svg><div class="tip"></div>`;
   const svg = el.querySelector('svg'), tip = el.querySelector('.tip'), hx = el.querySelector('#hx');
@@ -1300,7 +1517,7 @@ function lineChart(el, series, o){
     const near = series.map(s => { let best=null; for (const p of s.pts) if (!best || Math.abs(p[0]-t) < Math.abs(best[0]-t)) best=p; return best && [s, best]; }).filter(Boolean);
     if (!near.length) return;
     hx.setAttribute('x1', X(near[0][1][0])); hx.setAttribute('x2', X(near[0][1][0])); hx.style.display='';
-    tip.innerHTML = `<div class="faint">${fmtTime(near[0][1][0])}</div>` + near.map(([s,p])=>`<div>${s.color?`<span class="sw" style="background:${s.color}"></span> `:''}<b>${(+p[1]).toFixed(o.dp)}</b> ${esc(o.unit)} <span class="muted">${esc(s.name)}</span></div>`).join('');
+    tip.innerHTML = `<div class="faint">${fmtTime(near[0][1][0])}</div>` + near.map(([s,p])=>`<div>${s.color?`<span class="sw" style="background:${s.color}"></span> `:''}<b>${(+p[1]).toFixed(s.dp ?? o.dp)}</b> ${esc(s.unit ?? o.unit)} <span class="muted">${esc(s.name)}</span></div>`).join('');
     tip.style.display='block'; const lx = e.clientX - r.left; tip.style.left = Math.min(lx + 12, r.width - tip.offsetWidth - 4) + 'px'; tip.style.top = '10px';
   };
   el.querySelector('#hov').onmouseleave = () => { tip.style.display='none'; hx.style.display='none'; };
@@ -1670,7 +1887,7 @@ function parseLine(line){
   else if ((m = line.match(/^\s+Test\s+\d+\s+(PASS|FAIL|info)\s+(.+?)(?:\s+\(\d+ ms\))?\s*$/))) setRes(m[2], m[1]);
   else if ((m = line.match(/^\s+-- skipped Test \d+ \((.+)\) --/))) { if (GX.includes(m[1]) && !WZ.res[m[1]]) { WZ.res[m[1]] = 'skip'; renderChecks(); } }
   else if ((m = line.match(/^\s+TEST (\d+) \/ \d+ :\s+(.+)$/))) { WZ.cur = +m[1]-1; WZ.running = true; renderChecks(); }
-  if (/== BRING-UP TESTS/.test(line)) { WZ.running = true; WZ.res = {}; WZ.verdict = ''; WZ.rec = {}; renderChecks(); }
+  if (/== BRING-UP TESTS/.test(line)) { if (!WZ.logT0 || Date.now() - WZ.logT0 > 120e3) WZ.logT0 = Date.now() - 1000; WZ.running = true; WZ.res = {}; WZ.verdict = ''; WZ.rec = {}; renderChecks(); }
   if ((m = line.match(/^\s+(\d+) run, all PASS\./))) finishTest('PASS');
   else if ((m = line.match(/^\s+(\d+) FAIL of (\d+) run/))) finishTest('FAIL');
   // recorded data block
@@ -1703,7 +1920,7 @@ function partialPrompt(p){
   if (/^\s*>\s*$/.test(p) && PROMPT.kind === 'next') return;
   if (/(:|>|\?)\s*$/.test(p.trim()) && p.trim().length < 140 && !PROMPT.kind) showPrompt({kind:'input', q:p.trim()});
 }
-let PROMPT = {};
+let PROMPT = {}, PROMPT_Q = '';
 function showPrompt(P){
   PROMPT = P; const el = $('#tPrompt'); el.hidden = false;
   const btn = (v,l,c='') => `<button class="btn ${c}" data-ans="${esc(v)}">${esc(l)}</button>`;
@@ -1715,13 +1932,14 @@ function showPrompt(P){
 }
 function hidePrompt(){ PROMPT = {}; $('#tPrompt').hidden = true; $('#tPrompt').innerHTML = ''; }
 async function answerPrompt(v){
-  const kind = PROMPT.kind; hidePrompt();
+  const kind = PROMPT.kind; PROMPT_Q = PROMPT.q; hidePrompt();
   if (v === 'x') return;
   if (v === '__in') v = ($('#pIn')?.value ?? '');
-  if (kind === 'menu' && v === '1') { WZ.res = {}; WZ.verdict = ''; WZ.running = true; renderChecks(); }
-  try { await sendLine(v); } catch(e){ toast(e.message); }
+  if (kind === 'menu' && v === '1') { WZ.logT0 = Date.now(); WZ.res = {}; WZ.verdict = ''; WZ.running = true; renderChecks(); }
+  try { await sendLine(v, /pass|pw\b|psk|key/i.test(PROMPT_Q || '') && v ? '••••••••' : undefined); } catch(e){ toast(e.message); }
 }
 async function startTests(){
+  WZ.logT0 = Date.now();
   WZ.res = {}; WZ.verdict = ''; WZ.rec = {}; WZ.running = true; WZ.cur = -1; renderChecks(); hidePrompt();
   if (WZ.menuAt && Date.now() - WZ.menuAt < 10*60e3) { await sendLine('1', '1 (start all tests)'); }
   else { WZ.pendingStart = true; termSys('resetting the unit to reach the test menu'); await serReset(); }
@@ -1729,6 +1947,10 @@ async function startTests(){
 function finishTest(v){
   WZ.running = false; WZ.verdict = v; hidePrompt(); renderChecks();
   termSys(`bring-up finished: ${v === 'PASS' ? 'all pass' : 'FAILED. See the red rows'}`);
+  if (SOURCE === 'live' && WZ.ident.station)
+    saveBringup('test run').then(() => termSys(`result saved to the Bring-up Log (${WZ.ident.station})`))
+      .catch(e => termSys('could not save the result to the Bring-up Log: ' + e.message + ' (needs Apps Script GS71+)'));
+  else termSys('result not saved: ' + (SOURCE !== 'live' ? 'connect live data in Setup first' : 'unit id not seen yet') + '. Sign-off saves it later.');
   if (v === 'PASS') wzDone('runTest'); else { WZ.done.runTest = 'fail'; renderWizard(); }
 }
 
@@ -1817,7 +2039,17 @@ function bringupRecord(stage){
     verdict: WZ.verdict || 'not run', ident: I, results: res, record: WZ.rec, config: WZ.cfg || {},
     cloud: 'sheet' in C ? ['sheet','fw','fresh','iccid','signal'].map(k => k + ':' + (C[k] ? 'ok' : 'no')).join(' ') : 'not checked',
     passed: Object.values(WZ.res).filter(r=>r==='PASS').length, failed: Object.values(WZ.res).filter(r=>r==='FAIL').length,
-    notRun: GX.filter(n => !WZ.res[n] || WZ.res[n]==='skip').length };
+    notRun: GX.filter(n => !WZ.res[n] || WZ.res[n]==='skip').length, log: bringupTranscript() };
+}
+// The serial transcript since the test run started (passwords masked), for the Bring-up Log's Log column.
+function bringupTranscript(){
+  const t0 = WZ.logT0 || WZ.t0, hh = t => new Date(t).toTimeString().slice(0, 8);
+  return SER.lines.filter(L => L.t >= t0).map(L => `${hh(L.t)} ${L.text}`).join('\n')
+    .replace(/((?:pass(?:word)?|pw|psk|wificreds=[^|\s]*\|)\s*[:=]?\s*)[^\s'"|,)]+/gi, '$1••••').slice(-45000);
+}
+async function saveBringup(stage){
+  const j = await postJSON({cmd:'dash_bringup'}, {rec: bringupRecord(stage)});
+  BU_CACHE.delete(WZ.ident.station); return j;
 }
 function download(name, text, type='text/plain'){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 2000); }
 async function finishUnit(){
@@ -1831,7 +2063,7 @@ async function finishUnit(){
     }
     if (BY[id]) { await getJSON({cmd:'dash_label', station:id, label:$('#rLabel').value.trim(), deploy:$('#rDeploy').value}); msgs.push('name and deployment saved to the sheet'); }
     else msgs.push('not in Fleet Settings yet, so the name wasn\'t saved');
-    await getJSON({cmd:'dash_bringup', rec: JSON.stringify(bringupRecord('commissioned'))}); msgs.push('record added to the Bring-up Log tab');
+    await saveBringup('commissioned'); msgs.push('record added to the Bring-up Log tab');
     $('#rState').textContent = msgs.join(' · ') + '.'; wzDone('finish'); loadData(true);
   } catch(e){ $('#rState').textContent = 'Failed: ' + e.message; }
 }
@@ -1883,7 +2115,8 @@ $('#clrLog').onclick = () => { CMDLOG = []; store.set(LOG_KEY, CMDLOG); renderCm
 $('#uPick').onchange = e => { setCur(e.target.value); renderUnit(); };
 const stepUnit = d => { const o = [...$('#uPick').options].map(x=>x.value), i = o.indexOf(CUR); setCur(o[(i+d+o.length)%o.length]); $('#uPick').value = CUR; renderUnit(); };
 $('#uPrev').onclick = () => stepUnit(-1); $('#uNext').onclick = () => stepUnit(1);
-$('#hParam').onclick = e => { const b = e.target.closest('button'); if (!b) return; hParam = b.dataset.p; $$('#hParam button').forEach(x=>x.setAttribute('aria-pressed', x===b)); renderHistory(); };
+$('#hParam').onclick = e => { const b = e.target.closest('button'); if (!b) return; hParam = b.dataset.p; $$('#hParam button').forEach(x=>x.setAttribute('aria-pressed', x===b)); saveHistPref(); renderHistory(); };
+$('#hParam2').onchange = e => { hParam2 = e.target.value; saveHistPref(); renderHistory(); };
 $$('#hRange button').forEach(b => b.onclick = () => { hRange = +b.dataset.r; $$('#hRange button').forEach(x=>x.setAttribute('aria-pressed', x===b)); renderHistory(); });
 $('#hCmp').onchange = e => { hCmp = e.target.value; renderHistory(); };
 window.addEventListener('resize', () => { clearTimeout(window.__rz); window.__rz = setTimeout(renderHistory, 200); });
