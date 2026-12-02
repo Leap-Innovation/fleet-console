@@ -505,7 +505,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-02 11:42';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-02 14:16';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -596,6 +596,7 @@ function buildUnits(){
       rsrp: full._t ? num(full.RSRP) : num(s.RSRP), rsrpOld: num(s.RSRP), rsrq: num(full.RSRQ), cinr: num(full.CINR), band: full.Band,
       reboots: num(any.Reboots ?? s.Reboots) ?? num(s.Reboots), txf: num(s['Tx-fails']), txfTotal: num(full['Tx fail total']),
       lastSeen, sensor: s.Sensor || full.Sensor || '', iccid: s.ICCID || '', imei: full.IMEI || '',
+      pwId: String(s['PredictWind ID'] || '').trim(), pwRes: (DATA.pwRes || {})[s.Station] || null,
       ssid: s['WiFi SSID'] || '', wifiRec: (DATA.wifiRec || {})[s.Station] || null, upd: s['Update Result'] || '', diroff: s['Dir Offset (°)'] || '',
       charging: full.Charging || '', fault: full.Fault || '', reset: full.Reset || any.Reset || '', crumb: crumbRow.Crumb || '',
       uptime: num(full['Uptime s']), pchg: num(full['Peak chg mA']), pload: num(full['Peak load mA']), sun: num(full['Sun °']),
@@ -772,6 +773,7 @@ function issuesFor(u){
   else if (u.wifi.s === 'pending') add(0, 'WiFi check pending', u.wifi.why);
   if (/queued for next daylight/i.test(u.upd)) add(0, 'Update queued', cmpVer(u.fw, cfg.nightUpdMinFw) >= 0 ? 'The battery was too low to update at night. Runs at dawn, or on a night wake once the battery recovers.' : 'Runs at the unit\'s next daylight wake.');
   if (/probation/i.test(u.upd)) add(0, 'Update on probation', 'New firmware is running on probation. Check it reports normally after the next reboot.', [['status','Status']]);
+  { const pw = pwState(u); if (pw.s === 'fail' && !u.dormant) add(2, 'PredictWind forwarding failing', `ID ${u.pwId} · ${pw.txt.replace(/^failing: /, '')}`, [['settings','Settings']]); }
   if (u.rsrp != null && u.rsrp < -110 && !u.offline) add(1, 'Weak signal', `RSRP ${u.rsrp} dBm`, [['bandscan','Band scan']]);
   if ((u.txf ?? 0) >= 5) add(1, 'Transmit failures', `${u.txf} failed sends recently`);
   if (u.s.Force && u.s.Force !== '0') add(1, 'Force mode left on', `force=${u.s.Force}`, [['force0','Clear']]);
@@ -800,7 +802,7 @@ async function getJSON(params){
 // GS72: edit a unit's Fleet Settings cells (and push them). set = {lat, force, apn, pass, …}; push = 'settings' | 'endpoint' | ''.
 async function setCfg(id, set, push){
   const j = await postJSON({cmd:'dash_setcfg', station:id}, {set, push});
-  const u = BY[id], col = {lat:'Lat',lon:'Lon',chem:'Chem',force:'Force',psm:'PSM',day:'Day (s)',night:'Night (s)',host:'Host',port:'Port',user:'User',apn:'APN',tw:'T-Wind',ts:'T-Stat',tc:'T-Cmd',dirOffset:'Dir Offset (°)'};
+  const u = BY[id], col = {pwId:'PredictWind ID',lat:'Lat',lon:'Lon',chem:'Chem',force:'Force',psm:'PSM',day:'Day (s)',night:'Night (s)',host:'Host',port:'Port',user:'User',apn:'APN',tw:'T-Wind',ts:'T-Stat',tc:'T-Cmd',dirOffset:'Dir Offset (°)'};
   if (u) Object.entries(set).forEach(([k,v]) => { if (col[k]) u.s[col[k]] = String(v); });
   CMDLOG.unshift({t:Date.now(), station:id, c:'settings: ' + Object.keys(set).map(k => k === 'pass' ? 'pass=••••' : k + '=' + set[k]).join(' '), ok:true, msg: j.pushed ? 'saved in the sheet + sent (' + j.pushed + ')' : 'saved in the sheet'});
   CMDLOG = CMDLOG.slice(0, 100); store.set(LOG_KEY, CMDLOG); renderCmdLog();
@@ -903,6 +905,14 @@ async function sendMany(ids, c, label, from){
   return ok;
 }
 
+// PredictWind forwarding state for a unit: off / waiting (ID set, nothing recorded yet) / ok / failing.
+function pwState(u){
+  if (!u.pwId) return { s:'off', txt:'off' };
+  const r = u.pwRes;
+  if (!r || r.id !== u.pwId) return { s:'wait', txt:'ID set, no reading forwarded yet' };
+  if (r.ok) return { s:'ok', txt:`working · last confirmed ${ago(r.t * 1000)}` };
+  return { s:'fail', txt:`failing: ${r.code ? 'HTTP ' + r.code : (r.err || 'no answer')}${r.fails > 1 ? ` · ${r.fails} in a row` : ''}${r.lastOk ? ` · last worked ${ago(r.lastOk * 1000)}` : ''}` };
+}
 const DEPLOYS = ['On bench', 'Local deployment', 'Remote deployment', 'Prototype / Dev'];
 const KEEP_OPEN = Symbol('keep');   // a __collect() that returns this keeps the dialog open (validation error shown)
 function modal(html, {onOpen}={}){
@@ -1133,7 +1143,8 @@ const ACT = {
       <div class="muted">Saved to the unit's row in Fleet Settings (the sheet stays the master copy), then sent to the unit. It applies them at its next check-in and reports them back.</div>${sync}
       <div class="stack" style="margin-top:10px;max-height:62vh;overflow:auto;padding-right:4px">
         <h3 style="margin:6px 0 0">Unit record</h3>
-        <div class="grid g2" style="gap:8px 14px"><label class="field sfrow"><span class="sflab">Deployment</span><select id="sf_deploy">${DEPLOYS.concat(u.deploy && !DEPLOYS.includes(u.deploy) ? [u.deploy] : []).map(d => `<option ${d === u.deploy ? 'selected' : ''}>${esc(d)}</option>`).join('')}${u.deploy ? '' : '<option value="" selected>(not set)</option>'}</select><span class="faint small">Where the unit is. Kept in the sheet only; nothing is sent to the unit.</span></label></div>
+        <div class="grid g2" style="gap:8px 14px"><label class="field sfrow"><span class="sflab">Deployment</span><select id="sf_deploy">${DEPLOYS.concat(u.deploy && !DEPLOYS.includes(u.deploy) ? [u.deploy] : []).map(d => `<option ${d === u.deploy ? 'selected' : ''}>${esc(d)}</option>`).join('')}${u.deploy ? '' : '<option value="" selected>(not set)</option>'}</select><span class="faint small">Where the unit is. Kept in the sheet only; nothing is sent to the unit.</span></label>
+          <label class="field sfrow"><span class="sflab">PredictWind tracking ID</span><input type="text" id="sf_pwid" value="${esc(u.pwId)}" maxlength="40" placeholder="blank = not linked" autocapitalize="off" autocorrect="off" spellcheck="false"><span class="faint small">${u.pwId ? 'Readings are forwarded to PredictWind. Clear it to stop.' : 'The ID registered for this unit in PredictWind. Filled in, each wind reading is forwarded.'}</span></label></div>
         <h3 style="margin:6px 0 0">Location, power and schedule</h3>
         <div class="grid g2" style="gap:8px 14px">${fields.map(row).join('')}</div>
         <details id="sfEp" style="margin-top:6px"><summary style="cursor:pointer"><b>Data destination: APN, broker and Adafruit IO key</b> <span class="faint">${esc(F['Broker host'] || S['rep Host'] || '')}</span></summary>
@@ -1156,7 +1167,9 @@ const ACT = {
           const pipe = Object.entries(set).find(([k,v]) => /\|/.test(String(v)));
           if (pipe) { m.querySelector('#sfErr').innerHTML = `<span style="color:var(--bad)">${esc(pipe[0])} can't contain |.</span>`; return KEEP_OPEN; }
           for (const f of all) { const el = m.querySelector('#sf_' + f[0]); if (el && el.type === 'number' && el.value !== '' && !el.checkValidity()) { m.querySelector('#sfErr').innerHTML = `<span style="color:var(--bad)">${esc(f[1])}: ${esc(el.validationMessage)}</span>`; return KEEP_OPEN; } }
-          const dep = m.querySelector('#sf_deploy').value;
+          const dep = m.querySelector('#sf_deploy').value, pw = m.querySelector('#sf_pwid').value.trim();
+          if (pw && !/^[A-Za-z0-9._-]+$/.test(pw)) { m.querySelector('#sfErr').innerHTML = '<span style="color:var(--bad)">PredictWind ID: letters, numbers, . _ and - only.</span>'; return KEEP_OPEN; }
+          if (pw !== u.pwId) set.pwId = pw;
           return { set, pushEp: m.querySelector('#sfPushEp').checked, deploy: dep && dep !== u.deploy ? dep : '' };
         };
       }});
@@ -1174,7 +1187,8 @@ const ACT = {
     try {
       const j = await setCfg(u.id, res.set, push);
       const later = push === 'endpoint' && stKeys.length ? ' The other settings follow within about 10 minutes (one command at a time on the shared feed).' : '';
-      toast(`Saved: ${j.wrote.join(', ')}.${j.pushed ? ` Sent to the unit (${j.pushed}); it applies at its next check-in.` : epKeys.length && !res.pushEp ? ' Destination saved in the sheet only.' : ''}${later}`, 8000);
+      if (res.set.pwId !== undefined) u.pwId = res.set.pwId;
+      toast(`Saved: ${j.wrote.map(k => k === 'pwId' ? (res.set.pwId ? 'PredictWind ID (forwarding starts with the next reading)' : 'PredictWind link removed') : k).join(', ')}.${j.pushed ? ` Sent to the unit (${j.pushed}); it applies at its next check-in.` : epKeys.length && !res.pushEp ? ' Destination saved in the sheet only.' : ''}${later}`, 8000);
       if (res.set.dirOffset !== undefined && res.set.dirOffset !== '') await sendMany([u.id], 'diroffset=' + Math.round(+res.set.dirOffset), 'Dir offset');
       loadData(true);
     } catch(e){ toast((/^saved, but/.test(e.message) ? 'Settings ' : 'Settings not saved: ') + e.message + (/unknown cmd/.test(e.message) ? ' (update Apps Script to GS72)' : ''), 9000); if (/^saved, but/.test(e.message)) loadData(true); }
@@ -1489,6 +1503,8 @@ function renderUnit(){
   const viaWifi = u.otaProven ? 'WiFi proven for updates' : '';
   $('#uConn').innerHTML = kv([
     ['Data path now', u.wind?.src ? `${esc(u.wind.src)} <span class="faint">· last reading ${ago(u.wind.t)}</span>` : (u.ssid ? 'cellular + WiFi on record' : 'cellular (LTE-M)')],
+    ['PredictWind', (() => { const pw = pwState(u); return pw.s === 'off' ? '<span class="faint">not linked. Add its tracking ID in Settings</span>'
+      : `<span class="mono">${esc(u.pwId)}</span> · ${pw.s === 'ok' ? '<span class="chip good">Forwarding</span>' : pw.s === 'fail' ? '<span class="chip bad">Failing</span>' : '<span class="chip">Waiting</span>'} <span class="faint">${esc(pw.s === 'ok' ? pw.txt.replace(/^working · /, '') : pw.s === 'fail' ? pw.txt.replace(/^failing: /, '') : pw.txt)}</span>`; })()],
     ['IMEI', u.imei ? `<span class="mono">${esc(u.imei)}</span>` : null],
     ['SIM ICCID', u.iccid ? `<span class="mono">${esc(u.iccid)}</span>` : `<span class="faint">not on record</span> <button class="btn sm" data-ua="iccid">Request</button>`],
     ['Operator', nr],
@@ -1561,7 +1577,7 @@ async function unitReport(u){
   L.push(`Context: ESP32-S3 Walter board + Sequans LTE-M modem. Data path: MQTT → Adafruit IO → Google Apps Script → Google Sheet. Latest production firmware: ${cfg.latestFw}.`);
   H('Summary');
   const [, st] = statusOf(u);
-  kvl('Console status', st); kvl('Firmware', u.fw); kvl('Update path', PATHS[u.path]?.t); kvl('Deployment', u.deploy);
+  kvl('Console status', st); kvl('Firmware', u.fw); kvl('Update path', PATHS[u.path]?.t); kvl('Deployment', u.deploy); kvl('PredictWind', u.pwId ? `${u.pwId} · ${pwState(u).txt}` : 'not linked');
   kvl('Sensor', u.sensor); kvl('Battery', u.battV != null ? `${u.battV.toFixed(3)} V (${u.chem || 'chem ?'}; ECO ${u.eco ?? '?'} V, survival ${u.surv ?? '?'} V)` : '');
   kvl('Charging', u.charging); kvl('Charger fault', u.fault); kvl('Mode (last status)', u.mode); kvl('Last seen', `${ago(u.lastSeen)} (${fmtTime(u.lastSeen)})`);
   kvl('Uptime', u.uptime != null ? fmtDur(u.uptime) : ''); kvl('Lifetime reboots', u.reboots); kvl('Tx fails', `${u.txf ?? '?'} recent / ${u.txfTotal ?? '?'} total`);
@@ -1823,6 +1839,8 @@ const FIELDS = [
   {k:'tc', t:'Cmd topic', uni:true, get:u=>short(u.s['T-Cmd']), rep:u=>u.s['rep T-Cmd']!=null?short(u.s['rep T-Cmd']):undefined},
   {k:'sync', t:'Sync', uni:true, get:u=>u.s.Sync},
   {k:'deploy', t:'Deployment', get:u=>u.deploy},
+  {k:'pwid', t:'PredictWind ID', get:u=>u.pwId},
+  {k:'pwst', t:'PredictWind', get:u=>pwState(u).s === 'off' ? '' : pwState(u).txt},
   {k:'chem', t:'Chemistry', get:u=>u.chem, rep:u=>u.s['rep Chem']!=null && u.s['rep Chem']!=='' ? (u.s['rep Chem']==='0'?'Li-ion':u.s['rep Chem']==='1'?'LiFePO4':u.s['rep Chem']) : undefined},
   {k:'sensor', t:'Sensor', get:u=>u.sensor},
   {k:'doff', t:'Dir offset °', get:u=>u.diroff},
