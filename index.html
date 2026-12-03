@@ -163,9 +163,10 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
 .s-c{fill:none;stroke-width:1.7} .s-r{stroke:#d97706;fill:none;stroke-width:1.7} .s-r2{stroke:#d97706;fill:none;stroke-width:1.5;stroke-dasharray:5 4;opacity:.7} .axis .ax-r{fill:#b45309}
 .phead{display:flex;align-items:flex-end;gap:12px;margin:2px 0 2px}
 .ptitle{font-size:19px;font-weight:600;line-height:1.25}
-.agroup{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line, rgba(128,128,128,.22))}
+.agroup{display:grid;grid-template-columns:96px 1fr;align-items:start;gap:8px;padding:8px 0;border-top:1px solid var(--line, rgba(128,128,128,.22))}
+.abtns{display:flex;flex-wrap:wrap;gap:8px}
 .agroup:first-child{border-top:0;padding-top:0}
-.alabel{flex:0 0 96px;font-size:12px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.04em}
+.alabel{padding-top:8px;font-size:12px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.04em}
 tr.grp td{background:var(--surface-2);font-weight:600;font-size:12.5px;padding-top:9px}
 th[data-sort]{cursor:pointer;user-select:none}
 th[data-sort]:hover{color:var(--ink)}
@@ -507,7 +508,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-04 10:30';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-04 10:50';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -1579,8 +1580,8 @@ function renderUnit(){
   $('#uActions').innerHTML = _vis.map(_ab).join('') + '<button class="btn" id="uMore">More actions…</button>';
   $('#uMore').onclick = () => modal(`<h2>More actions · ${esc(u.label)}</h2>` +
     _more.map(([name, keys]) => { const bs = keys.map(_find).filter(Boolean);
-      return bs.length ? `<div class="agroup"><span class="alabel">${name}</span>${bs.map(([k,l,dis,d,tip]) =>
-        `<button class="btn ${d ? 'danger' : ''}" data-more="${k}" ${dis ? 'disabled' : ''} ${tip ? `title="${esc(tip)}"` : ''}>${esc(l)}</button>`).join('')}</div>` : ''; }).join('') +
+      return bs.length ? `<div class="agroup"><span class="alabel">${name}</span><div class="abtns">${bs.map(([k,l,dis,d,tip]) =>
+        `<button class="btn ${d ? 'danger' : ''}" data-more="${k}" ${dis ? 'disabled' : ''} ${tip ? `title="${esc(tip)}"` : ''}>${esc(l)}</button>`).join('')}</div></div>` : ''; }).join('') +
     `<div class="acts"><button class="btn" data-close>Close</button></div>`,
     { onOpen: m => m.querySelectorAll('[data-more]').forEach(bt => bt.onclick = () => { const k = bt.dataset.more;
         m.querySelector('[data-close]').click(); setTimeout(() => ACT[k]?.([CUR]), 30); }) });
