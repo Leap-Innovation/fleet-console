@@ -271,6 +271,8 @@ th[data-sort]:hover{color:var(--ink)}
       <div class="seg" id="uEvTab"><button data-t="status" aria-pressed="true">Status updates</button><button data-t="wind" aria-pressed="false">Wind data</button></div>
       <span class="sp"></span><button class="btn sm" id="uEvMore">Show more</button><button class="btn sm" id="uEvReload">Reload</button></div>
     <div class="tbl-wrap" style="border:0;max-height:560px"><table id="uEvents"></table></div></div>
+  <div class="card" id="uCdCard"><div class="row" style="margin-bottom:6px"><h2 style="margin:0">Cellular diagnostic</h2><span class="sp"></span><button class="btn sm" id="uCdHist">Earlier results</button><button class="btn sm" id="uCdRun">Run diagnostic</button></div>
+    <div id="uCellDiag" class="faint">—</div></div>
   <div class="card"><div class="row" style="margin-bottom:6px"><h2 style="margin:0">Bring-up history</h2><span class="sp"></span><button class="btn sm" id="uBuReload">Reload</button></div>
     <div id="uBringup" class="faint">Loading…</div></div>
 </section>
@@ -500,12 +502,12 @@ const DEFAULT_CHECKS = [
 ].join('\n');
 const DEFAULTS = {
   endpoint:'https://script.google.com/macros/s/AKfycbxcySVyh-qi_RS4al9aeRdJeT2cls1fgG8pth3qNMKxij1vaMCwVRwQz6l9is5bHV9R/exec', token:'', refreshMin:2, route:'script', aioUser:'Leap_Innovation', cmdFeed:'burns-rock-cmd', aioKey:'',
-  latestFw:'V7.0.1', wifiOtaMinFw:'V6.0.10', iccidMinFw:'V7.1.0', wifiTestMinFw:'V7.2.0', nameMinFw:'V7.3.0', nightUpdMinFw:'V7.4.0', autoLatest:true,
+  latestFw:'V7.0.1', wifiOtaMinFw:'V6.0.10', iccidMinFw:'V7.1.0', wifiTestMinFw:'V7.2.0', nameMinFw:'V7.3.0', nightUpdMinFw:'V7.4.0', celldiagMinFw:'V7.5.0', autoLatest:true,
   otaPattern:'https://github.com/Leap-Innovation/predictwind-firmware-releases/releases/download/{v}/PredictWInd_Weatherstation_Pro_{v}.pws',
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-02 14:16';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-04 10:30';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -568,6 +570,7 @@ function buildUnits(){
   const fn = {}; FN.forEach(r => fn[r.Station] = r);
   const LW = {}; tableObjs(DATA.lastWind).forEach(r => { r._t = parseTs(r['Timestamp (NZT)'] || r.Timestamp); LW[r.Station] = r; });
   const LWF = {}; tableObjs(DATA.lastWifi).forEach(r => { LWF[r.Station] = parseTs(r.Timestamp); });
+  const CDG = {}; tableObjs(DATA.cellDiag || {h:[], r:[]}).forEach(r => { r._t = parseTs(r.Received); if (!CDG[r.Station]) CDG[r.Station] = r; });   // GS82
   STATUS_BY = {};
   for (const r of ST){ r._t = parseTs(r.Timestamp); (STATUS_BY[r.Station] ||= []).push(r); }
   Object.values(STATUS_BY).forEach(a => a.sort((x,y)=>(y._t||0)-(x._t||0)));
@@ -596,7 +599,7 @@ function buildUnits(){
       rsrp: full._t ? num(full.RSRP) : num(s.RSRP), rsrpOld: num(s.RSRP), rsrq: num(full.RSRQ), cinr: num(full.CINR), band: full.Band,
       reboots: num(any.Reboots ?? s.Reboots) ?? num(s.Reboots), txf: num(s['Tx-fails']), txfTotal: num(full['Tx fail total']),
       lastSeen, sensor: s.Sensor || full.Sensor || '', iccid: s.ICCID || '', imei: full.IMEI || '',
-      pwId: String(s['PredictWind ID'] || '').trim(), pwRes: (DATA.pwRes || {})[s.Station] || null,
+      pwId: String(s['PredictWind ID'] || '').trim(), pwRes: (DATA.pwRes || {})[s.Station] || null, cdiag: CDG[s.Station] || null,
       ssid: s['WiFi SSID'] || '', wifiRec: (DATA.wifiRec || {})[s.Station] || null, upd: s['Update Result'] || '', diroff: s['Dir Offset (°)'] || '',
       charging: full.Charging || '', fault: full.Fault || '', reset: full.Reset || any.Reset || '', crumb: crumbRow.Crumb || '',
       uptime: num(full['Uptime s']), pchg: num(full['Peak chg mA']), pload: num(full['Peak load mA']), sun: num(full['Sun °']),
@@ -774,6 +777,7 @@ function issuesFor(u){
   if (/queued for next daylight/i.test(u.upd)) add(0, 'Update queued', cmpVer(u.fw, cfg.nightUpdMinFw) >= 0 ? 'The battery was too low to update at night. Runs at dawn, or on a night wake once the battery recovers.' : 'Runs at the unit\'s next daylight wake.');
   if (/probation/i.test(u.upd)) add(0, 'Update on probation', 'New firmware is running on probation. Check it reports normally after the next reboot.', [['status','Status']]);
   { const pw = pwState(u); if (pw.s === 'fail' && !u.dormant) add(2, 'PredictWind forwarding failing', `ID ${u.pwId} · ${pw.txt.replace(/^failing: /, '')}`, [['settings','Settings']]); }
+  if (u.cdiag && u.cdiag._t && NOW - u.cdiag._t < 3*864e5 && cdiagLevel(u.cdiag) === 'bad') add(1, 'Cellular diagnostic', `${u.cdiag.Verdict} · ${ago(u.cdiag._t)}`, [['celldiag','Run again']]);
   if (u.rsrp != null && u.rsrp < -110 && !u.offline) add(1, 'Weak signal', `RSRP ${u.rsrp} dBm`, [['bandscan','Band scan']]);
   if ((u.txf ?? 0) >= 5) add(1, 'Transmit failures', `${u.txf} failed sends recently`);
   if (u.s.Force && u.s.Force !== '0') add(1, 'Force mode left on', `force=${u.s.Force}`, [['force0','Clear']]);
@@ -1039,6 +1043,23 @@ const ACT = {
       if (night.length){ if (day.length) await sleep(1500); await sendMany(night, 'wifiupdate=' + otaUrl(cfg.latestFw), 'Firmware update (queued for daylight)'); toast(night.length === 1 ? `${BY[night[0]].label} can't update yet: installs ${updateEta(BY[night[0]]).txt}.` : `${night.length} units can't update yet (night or low battery): the update is queued and runs later.`, 7000); }
     }
     if (n && ids.length === 1) watchWifi(ids[0], t0, 'creds', res.ssid);
+  },
+  async celldiag(ids){
+    const list = ids.map(id => BY[id]).filter(Boolean), ok = list.filter(u => cmpVer(u.fw, cfg.celldiagMinFw) >= 0);
+    if (!ok.length){
+      await modal(`<h2>Cellular diagnostic</h2><div>${list.length===1 ? esc(list[0].label)+' runs <span class="mono">'+esc(list[0].fw)+'</span>, which' : 'These units run firmware that'} can't run it. It needs firmware <b>${esc(cfg.celldiagMinFw)}</b> or newer.</div>
+        <div class="muted" style="margin-top:10px">Use <b>Band scan</b> for a basic survey (cellular wakes only), or update the unit first.</div><div class="acts"><button class="btn pri" data-close>OK</button></div>`);
+      return;
+    }
+    const r = await confirmAction({ title: ok.length === 1 ? `Run a cellular diagnostic on ${ok[0].label}?` : `Run a cellular diagnostic on ${ok.length} units?`, ok: 'Run it',
+      body: `<div>The unit switches its modem on (even if it's on WiFi), searches all LTE-M bands for up to 90 seconds, and reports back:</div>
+        <ul style="margin:8px 0 0 18px;padding:0"><li>whether the SIM is ready</li><li>whether the network accepts it, or <b>refuses</b> it (a roaming / SIM profile problem rather than coverage)</li><li>which cells and bands it can see, with signal strength</li></ul>
+        <div class="muted" style="margin-top:8px">It runs when the unit next picks up commands and costs a little battery (a minute or so of modem time). The result appears in the Cellular diagnostic card on the Unit page.</div>` });
+    if (!r) return;
+    if (ok.length < list.length) toast(`${list.length - ok.length} unit${list.length - ok.length === 1 ? '' : 's'} skipped: firmware older than ${cfg.celldiagMinFw}`, 5000);
+    const n = await sendMany(ok.map(u => u.id), 'celldiag', 'Cellular diagnostic');
+    if (n) { ok.forEach(u => CDIAG_WAIT[u.id] = Date.now()); renderCellDiag(); }
+    return n;
   },
   async iccid(ids){
     const list = ids.map(id => BY[id]).filter(Boolean), old = list.filter(u => cmpVer(u.fw, cfg.iccidMinFw) < 0);
@@ -1544,7 +1565,8 @@ function renderUnit(){
     ...wakeInfo(u)
   ]);
   renderBringupHist();
-  const A = [['settings','Settings…'],['rename','Rename'],['status','Request status'],['update',`Update to ${cfg.latestFw}`, !u.behind],['creds','Push WiFi creds'],['bandscan','Band scan'],['iccid','Request SIM ICCID', false, false, cmpVer(u.fw, cfg.iccidMinFw) < 0 ? `Needs firmware ${cfg.iccidMinFw}+` : ''],['diroffset','Dir offset'],['backhaul','Backhaul'],['daymode', u.s.Force && u.s.Force !== '0' ? `Day/night: forced ${u.s.Force === '1' ? 'day' : 'night'}` : 'Day/night mode'],['restart','Restart','',1],['storage','Storage','',1],['revert','Revert firmware','',1]];
+  renderCellDiag();
+  const A = [['settings','Settings…'],['rename','Rename'],['status','Request status'],['update',`Update to ${cfg.latestFw}`, !u.behind],['creds','Push WiFi creds'],['bandscan','Band scan'],['celldiag','Cellular diagnostic', false, false, cmpVer(u.fw, cfg.celldiagMinFw) < 0 ? `Needs firmware ${cfg.celldiagMinFw}+` : ''],['iccid','Request SIM ICCID', false, false, cmpVer(u.fw, cfg.iccidMinFw) < 0 ? `Needs firmware ${cfg.iccidMinFw}+` : ''],['diroffset','Dir offset'],['backhaul','Backhaul'],['daymode', u.s.Force && u.s.Force !== '0' ? `Day/night: forced ${u.s.Force === '1' ? 'day' : 'night'}` : 'Day/night mode'],['restart','Restart','',1],['storage','Storage','',1],['revert','Revert firmware','',1]];
   if (u.storage) A.splice(A.findIndex(x => x[0]==='storage'),1,['unstore','Unpark']);
   const _ab = ([a,l,dis,d,tip]) => `<button class="btn ${d?'danger':''} ${a==='update'&&u.path==='remote'?'pri':''}" data-ua="${a}" ${dis?'disabled title="Already on latest"':''} ${tip?`title="${esc(tip)}"`:''}>${esc(l)}${tip?' <span class="faint" style="font-size:11.5px">· '+esc(cfg.iccidMinFw)+'+</span>':''}</button>`;
   // Batch 2b: only what is used day to day stays on the page. Rename, checks, firmware and restart
@@ -1552,7 +1574,7 @@ function renderUnit(){
   // backhaul (both in the WiFi card) no longer have a second button here.
   const _find = k => A.find(x => x[0] === k);
   const _vis = ['settings', ...(u.behind ? ['update'] : [])].map(_find).filter(Boolean);
-  const _more = [['Check', ['status','bandscan','iccid']], ['Name', ['rename']], ['Firmware', ['update','revert']], ['Power', ['restart','storage','unstore']]];
+  const _more = [['Check', ['status','celldiag','bandscan','iccid']], ['Name', ['rename']], ['Firmware', ['update','revert']], ['Power', ['restart','storage','unstore']]];
   $('#uActions').style.display = '';
   $('#uActions').innerHTML = _vis.map(_ab).join('') + '<button class="btn" id="uMore">More actions…</button>';
   $('#uMore').onclick = () => modal(`<h2>More actions · ${esc(u.label)}</h2>` +
@@ -1566,6 +1588,53 @@ function renderUnit(){
   renderEvents();
   renderHistory();
 }
+
+/* --- Cellular diagnostic (firmware V7.5.0 'celldiag', Apps Script GS82 'Cell Diag' tab) --- */
+const CDIAG_WAIT = {};   // unit id -> when this browser asked for a probe (shows "waiting" until a newer result lands)
+function cdiagLevel(r){
+  const v = String(r?.Verdict || '');
+  if (/^Registers OK/i.test(v)) return 'good';
+  if (/REFUSED|No LTE-M cells|SIM not ready|did not start|did not register/i.test(v)) return 'bad';
+  return 'warn';
+}
+function cdiagCells(r){ try { return JSON.parse(r.Cells || '[]') || []; } catch(e){ return []; } }
+function cdiagHtml(r, full){
+  const lvl = cdiagLevel(r), cells = cdiagCells(r);
+  const head = `<div class="row" style="gap:8px;align-items:flex-start"><span class="chip ${lvl}">${lvl === 'good' ? 'OK' : lvl === 'bad' ? 'Problem' : 'Check'}</span>
+    <div style="flex:1"><b>${esc(r.Verdict || '—')}</b><div class="faint small">${r._t ? `${ago(r._t)} · ${esc(fmtTime(r._t))}` : esc(r.Received || '')}</div></div></div>`;
+  if (!full) return head;
+  return head + `<dl class="kv" style="margin-top:8px">${kv([
+      ['SIM', r.SIM ? esc(r.SIM) + (r.ICCID ? ` <span class="faint mono">${esc(String(r.ICCID).replace(/^'/, ''))}</span>` : '') : null],
+      ['Registration', r.Registration ? `${esc(r.Registration)} <span class="faint">(code ${esc(r['Reg code'])})</span>` : null],
+      ['Serving cell', r.RSRP || r.Band ? `band ${esc(r.Band || '?')} · RSRP ${esc(r.RSRP || '—')} dBm · RSRQ ${esc(r.RSRQ || '—')} · CINR ${esc(r.CINR || '—')}` : null],
+      ['Cells seen', `${esc(r['Cells seen'] || '0')}${r['Bands seen'] ? ` on band ${esc(r['Bands seen'])}` : ''}`],
+      ['Modem', r.IMEI || r['Modem SVN'] ? `<span class="mono">${esc(String(r.IMEI || '').replace(/^'/, ''))}</span> · SVN ${esc(r['Modem SVN'] || '—')}` : null],
+      ['Error', r.Error ? esc(r.Error) : null]
+    ].filter(x => x[1] != null))}</dl>` +
+    (cells.length ? `<table class="small" style="margin-top:6px;max-width:420px"><thead><tr><th class="num">Band</th><th class="num">RSRP dBm</th><th class="num">RSRQ dB</th><th>Strength</th></tr></thead><tbody>${
+      cells.slice().sort((a, b) => (b.rsrp ?? -999) - (a.rsrp ?? -999)).map(c => `<tr><td class="num">${esc(c.band)}</td><td class="num">${esc(c.rsrp)}</td><td class="num">${esc(c.rsrq)}</td><td>${c.rsrp >= -95 ? 'good' : c.rsrp >= -105 ? 'fair' : c.rsrp >= -115 ? 'weak' : 'very weak'}</td></tr>`).join('')}</tbody></table>` : '');
+}
+function renderCellDiag(){
+  const u = BY[CUR], el = $('#uCellDiag'); if (!u || !el) return;
+  const can = cmpVer(u.fw, cfg.celldiagMinFw) >= 0, r = u.cdiag, wait = CDIAG_WAIT[u.id];
+  $('#uCdRun').disabled = !can; $('#uCdRun').title = can ? 'Ask the unit to run a cellular diagnostic' : `Needs firmware ${cfg.celldiagMinFw}+`;
+  $('#uCdHist').hidden = !r;
+  const waiting = wait && (!r || !r._t || r._t < wait - 60e3) ? `<div class="banner" style="margin-bottom:8px">Diagnostic requested ${ago(wait)}. The result shows here after the unit picks up the command and finishes the search (up to ~90 s), then the console refreshes.</div>` : '';
+  if (!r) { el.innerHTML = waiting + (can
+      ? 'No results yet. Run it when a unit can\'t get onto the cellular network, for example a roaming SIM abroad that only works over WiFi. It tells you whether the network is refusing the SIM or there is simply no coverage.'
+      : `Needs firmware ${esc(cfg.celldiagMinFw)}+ (this unit runs ${esc(u.fw || '?')}).`); return; }
+  el.classList.remove('faint'); el.innerHTML = waiting + cdiagHtml(r, true);
+}
+$('#uCdRun').onclick = () => ACT.celldiag([CUR]);
+$('#uCdHist').onclick = async () => {
+  const u = BY[CUR]; if (!u) return;
+  try {
+    const j = await getJSON({cmd:'dash_celldiag', station:u.id}), rows = tableObjs(j); rows.forEach(r => r._t = parseTs(r.Received));
+    await modal(`<h2>Cellular diagnostics · ${esc(u.label)}</h2><div class="stack" style="max-height:65vh;overflow:auto">${rows.length ? rows.map((r, i) =>
+      `<details ${i === 0 ? 'open' : ''} style="border-top:1px solid var(--line);padding:6px 0"><summary style="cursor:pointer">${cdiagHtml(r, false)}</summary>${cdiagHtml(r, true).replace(/^[\s\S]*?<\/div><\/div>/, '')}</details>`).join('') : '<div class="faint">None.</div>'}</div>
+      <div class="acts"><button class="btn pri" data-close>Close</button></div>`);
+  } catch(e){ toast('Diagnostics: ' + e.message + (/unknown cmd/.test(e.message) ? ' (update Apps Script to GS82)' : ''), 6000); }
+};
 
 /* --- Copy for Claude: one plain-text dump of everything known about a unit --- */
 async function unitReport(u){
@@ -1614,6 +1683,13 @@ async function unitReport(u){
       b.slice(0, 5).forEach(r => L.push(`- ${r.When} · ${r.Stage} · ${r.Verdict} · ${r.Passed} passed / ${r.Failed} failed / ${r['Not run']} not run · ${r['Test FW'] || ''} → ${r['Production FW'] || ''}${r['Failed tests'] ? ' · FAILED: ' + r['Failed tests'] : ''}`));
     } catch(e){}
   } else { H('Wind Data'); L.push(u.wind ? `Latest only (snapshot): ${u.wind.spd} kt gust ${u.wind.gust} dir ${u.wind.dir} via ${u.wind.src}, ${ago(u.wind.t)}` : '(snapshot: none)'); }
+  if (SOURCE === 'live' && cmpVer(u.fw, cfg.celldiagMinFw) >= 0) {
+    try {
+      const rows = tableObjs(await getJSON({cmd:'dash_celldiag', station:u.id}));
+      H(`Cellular diagnostics (celldiag, newest first, ${Math.min(rows.length, 5)} of ${rows.length})`);
+      rows.slice(0, 5).forEach(r => L.push(`- ${r.Received} · ${r.Verdict} · SIM ${r.SIM || '?'} · reg ${r.Registration || '?'} (${r['Reg code']}) · serving band ${r.Band || '-'} RSRP ${r.RSRP || '-'} RSRQ ${r.RSRQ || '-'} CINR ${r.CINR || '-'} · ${r['Cells seen'] || 0} cells${r['Bands seen'] ? ' on bands ' + r['Bands seen'] : ''} · cells ${r.Cells || '[]'}${r.Error ? ' · error ' + r.Error : ''}`));
+    } catch(e){}
+  } else if (u.cdiag) { H('Cellular diagnostic (latest)'); L.push(`- ${u.cdiag.Received} · ${u.cdiag.Verdict}`); }
   const cmds = CMDLOG.filter(e => e.station === u.id || e.station === 'ALL').slice(0, 20);
   H(`Commands sent from this browser (${cmds.length})`);
   cmds.forEach(e => L.push(`- ${new Date(e.t).toISOString()} · ${e.c} · ${e.ok ? 'sent' : 'FAILED'} · ${e.msg}`));
