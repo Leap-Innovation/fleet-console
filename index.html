@@ -248,7 +248,7 @@ th[data-sort]:hover{color:var(--ink)}
     <div class="faint" style="margin-top:8px;font-size:12.5px" id="uActNote"></div>
   </div>
   <div class="card"><div class="row" style="margin-bottom:10px"><h2 style="margin:0">WiFi</h2><span id="uWifiChip"></span><span class="sp"></span>
-    <button class="btn sm" data-ua="wifitest">Test WiFi now</button><button class="btn sm" data-ua="creds">Push WiFi creds</button><button class="btn sm" data-ua="backhaul">Backhaul</button></div>
+    <button class="btn sm" data-ua="wifitest">Test WiFi now</button><button class="btn sm" data-ua="creds">Push WiFi creds</button><button class="btn sm" data-ua="backhaul">Backhaul</button><button class="btn sm" data-ua="wificlear">Clear WiFi</button></div>
     <dl class="kv" id="uWifi"></dl></div>
   <div class="grid g2">
     <div class="card"><h2>Connectivity</h2><dl class="kv" id="uConn"></dl></div>
@@ -510,7 +510,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-04 12:10';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-04 12:50';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -1058,6 +1058,48 @@ const ACT = {
     }
     if (n && ids.length === 1) watchWifi(ids[0], t0, 'creds', res.ssid);
   },
+  async wificlear(ids){
+    const u = BY[ids[0]]; if (!u) return;
+    const onWifiNow = u.wind?.src === 'WiFi' && NOW - (u.wind?.t || 0) < 30*60e3;
+    const r = await confirmAction({ title: `Clear the saved WiFi on ${u.label}?`, danger: true, ok: 'Clear WiFi',
+      body: `<div>The unit forgets its saved network${u.ssid ? ` (<span class="mono">${esc(u.ssid)}</span>)` : ''} and the sheet's copy is blanked too. ${u.bh === 'wifi' ? 'It is set to WiFi only, so it switches itself to cellular.' : u.bh === 'auto' ? 'It is on auto, so it carries on over cellular.' : 'It is on cellular only, so nothing changes in how it sends.'}</div>
+        ${onWifiNow ? `<div class="banner" style="margin-top:10px"><b>It is sending over WiFi right now.</b> After this it can only use cellular. If its SIM can't connect here, it goes dark and you'll need USB or the magnet to reach it again.</div>` : ''}
+        <div class="muted" style="margin-top:8px">Firmware ${esc(cfg.wifiTestMinFw)}+ reports "no network stored" on its next status.</div>` });
+    if (!r) return;
+    return sendMany([u.id], 'wificreds=clear', 'Clear WiFi');
+  },
+  async pwlink(ids){
+    const u = BY[ids[0]]; if (!u) return;
+    if (SOURCE !== 'live') return toast('Connect live data in Setup first');
+    const sug = u.pwId || pwSuggest(u), lat = num(u.s.Lat), lon = num(u.s.Lon);
+    const bench = lat != null && Math.abs(lat - BENCH_LATLON[0]) < 0.01 && Math.abs(lon - BENCH_LATLON[1]) < 0.01;
+    const line = (k, v, note = '') => `<div class="row" style="gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)"><span style="width:110px" class="faint">${k}</span><span class="mono" style="flex:1">${esc(v)}</span>${note}<button type="button" class="btn sm" data-copy="${esc(v)}">Copy</button></div>`;
+    const res = await modal(`<h2>Link ${esc(u.label)} to PredictWind</h2>
+      <div class="muted">1. In PredictWind's admin console, add an observation station with these details.</div>
+      <div style="margin:8px 0 12px">
+        ${line('Tracking ID', sug)}
+        ${line('Name', u.label)}
+        ${lat != null ? line('Latitude', lat.toFixed(4), bench ? '<span class="chip warn">bench position</span>' : '') : ''}
+        ${lon != null ? line('Longitude', lon.toFixed(4)) : ''}
+        ${line('All of it', `${sug} · ${u.label} · ${lat != null ? lat.toFixed(4) : '?'}, ${lon != null ? lon.toFixed(4) : '?'}`)}
+      </div>
+      ${bench ? '<div class="banner" style="margin-bottom:10px">The position is still the Waiheke bench. PredictWind shows the station where you register it, so set the real site in Settings first (or enter the site\'s position in PredictWind directly).</div>' : ''}
+      <div class="muted">2. If PredictWind gives you a different ID, put that here instead. Then save: every reading from now on is forwarded, and this page shows whether PredictWind accepts them.</div>
+      <label class="field" style="margin-top:8px"><span>Tracking ID to forward to</span><input type="text" id="pwId" value="${esc(sug)}" maxlength="40" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+      <div id="pwErr" class="faint small"></div>
+      <div class="acts">${u.pwId ? '<button class="btn danger" id="pwOff">Stop forwarding</button><span class="sp"></span>' : ''}<button class="btn" data-close>Cancel</button><button class="btn pri" data-ok>Save and forward</button></div>`,
+      { onOpen: m => {
+        m.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => { if (await copyText(b.dataset.copy)) { b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1500); } });
+        const off = m.querySelector('#pwOff'); if (off) off.onclick = () => { m.__off = true; m.querySelector('[data-ok]').click(); };
+        m.__collect = () => { if (m.__off) return {id:''}; const v = m.querySelector('#pwId').value.trim();
+          if (!/^[A-Za-z0-9._-]{1,40}$/.test(v)) { m.querySelector('#pwErr').innerHTML = '<span style="color:var(--bad)">Letters, numbers, . _ and - only.</span>'; return KEEP_OPEN; }
+          return {id:v}; };
+      }});
+    if (!res) return;
+    if (res.id === u.pwId) return toast('No change.');
+    try { await setCfg(u.id, {pwId: res.id}, ''); u.pwId = res.id; toast(res.id ? `Linked: readings from ${u.label} now go to PredictWind as ${res.id}.` : 'Forwarding to PredictWind stopped.', 7000); renderUnit(); }
+    catch(e){ toast('Not saved: ' + e.message + (/unknown cmd|pwId/.test(e.message) ? ' (needs Apps Script GS80+)' : ''), 8000); }
+  },
   async celldiag(ids){
     const list = ids.map(id => BY[id]).filter(Boolean), ok = list.filter(u => cmpVer(u.fw, cfg.celldiagMinFw) >= 0);
     if (!ok.length){
@@ -1179,7 +1221,7 @@ const ACT = {
       <div class="stack" style="margin-top:10px;max-height:62vh;overflow:auto;padding-right:4px">
         <h3 style="margin:6px 0 0">Unit record</h3>
         <div class="grid g2" style="gap:8px 14px"><label class="field sfrow"><span class="sflab">Deployment</span><select id="sf_deploy">${DEPLOYS.concat(u.deploy && !DEPLOYS.includes(u.deploy) ? [u.deploy] : []).map(d => `<option ${d === u.deploy ? 'selected' : ''}>${esc(d)}</option>`).join('')}${u.deploy ? '' : '<option value="" selected>(not set)</option>'}</select><span class="faint small">Where the unit is. Kept in the sheet only; nothing is sent to the unit.</span></label>
-          <label class="field sfrow"><span class="sflab">PredictWind tracking ID</span><input type="text" id="sf_pwid" value="${esc(u.pwId)}" maxlength="40" placeholder="blank = not linked" autocapitalize="off" autocorrect="off" spellcheck="false"><span class="faint small">${u.pwId ? 'Readings are forwarded to PredictWind. Clear it to stop.' : 'The ID registered for this unit in PredictWind. Filled in, each wind reading is forwarded.'}</span></label></div>
+          <label class="field sfrow"><span class="sflab">PredictWind tracking ID</span><input type="text" id="sf_pwid" value="${esc(u.pwId)}" maxlength="40" placeholder="blank = not linked" autocapitalize="off" autocorrect="off" spellcheck="false"><span class="faint small">${u.pwId ? 'Readings are forwarded to PredictWind. Clear it to stop.' : `The ID registered for this unit in PredictWind. Suggested: <span class="mono">${esc(pwSuggest(u))}</span> <button type="button" class="btn sm" data-pwuse="${esc(pwSuggest(u))}">Use</button> or press <b>Link to PredictWind</b> on the Unit page for the details to copy.`}</span></label></div>
         <h3 style="margin:6px 0 0">Location, power and schedule</h3>
         <div class="grid g2" style="gap:8px 14px">${fields.map(row).join('')}</div>
         <details id="sfEp" style="margin-top:6px"><summary style="cursor:pointer"><b>Data destination: APN, broker and Adafruit IO key</b> <span class="faint">${esc(F['Broker host'] || S['rep Host'] || '')}</span></summary>
@@ -1192,6 +1234,7 @@ const ACT = {
       </div>
       <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-ok>Save</button></div>`,
       { onOpen: m => {
+        m.querySelectorAll('[data-pwuse]').forEach(b => b.onclick = () => { const i = m.querySelector('#sf_pwid'); i.value = b.dataset.pwuse; i.focus(); });
         m.__collect = () => {
           const set = {}, all = [...fields, ...ep];
           for (const f of all) { const el = m.querySelector('#sf_' + f[0]); if (!el) continue; const v = el.value.trim();
@@ -1538,8 +1581,8 @@ function renderUnit(){
   const viaWifi = u.otaProven ? 'WiFi proven for updates' : '';
   $('#uConn').innerHTML = kv([
     ['Data path now', u.wind?.src ? `${esc(u.wind.src)} <span class="faint">· last reading ${ago(u.wind.t)}</span>` : (u.ssid ? 'cellular + WiFi on record' : 'cellular (LTE-M)')],
-    ['PredictWind', (() => { const pw = pwState(u); return pw.s === 'off' ? '<span class="faint">not linked. Add its tracking ID in Settings</span>'
-      : `<span class="mono">${esc(u.pwId)}</span> · ${pw.s === 'ok' ? '<span class="chip good">Forwarding</span>' : pw.s === 'fail' ? '<span class="chip bad">Failing</span>' : '<span class="chip">Waiting</span>'} <span class="faint">${esc(pw.s === 'ok' ? pw.txt.replace(/^working · /, '') : pw.s === 'fail' ? pw.txt.replace(/^failing: /, '') : pw.txt)}</span>`; })()],
+    ['PredictWind', (() => { const pw = pwState(u); return pw.s === 'off' ? `<span class="faint">not linked · suggested ID</span> <span class="mono">${esc(pwSuggest(u))}</span> <button class="btn sm" data-copyid="${esc(pwSuggest(u))}" title="Copy the ID to paste into PredictWind">Copy</button> <button class="btn sm" data-ua="pwlink">Link to PredictWind</button>`
+      : `<span class="mono">${esc(u.pwId)}</span> <button class="btn sm" data-copyid="${esc(u.pwId)}" title="Copy the ID to paste into PredictWind">Copy</button> · ${pw.s === 'ok' ? '<span class="chip good">Forwarding</span>' : pw.s === 'fail' ? '<span class="chip bad">Failing</span>' : '<span class="chip">Waiting</span>'} <span class="faint">${esc(pw.s === 'ok' ? pw.txt.replace(/^working · /, '') : pw.s === 'fail' ? pw.txt.replace(/^failing: /, '') : pw.txt)}</span> <button class="btn sm" data-ua="pwlink">Change</button>`; })()],
     ['IMEI', u.imei ? `<span class="mono">${esc(u.imei)}</span>` : null],
     ['SIM ICCID', u.iccid ? `<span class="mono">${esc(u.iccid)}</span>` : `<span class="faint">not on record</span> <button class="btn sm" data-ua="iccid">Request</button>`],
     ['Operator', nr],
@@ -1604,6 +1647,9 @@ function renderUnit(){
   renderHistory();
 }
 
+// Suggested PredictWind tracking ID: stable, unique per unit and readable (LEAP-E16BC0 for st-e16bc0).
+const pwSuggest = u => 'LEAP-' + String(u.id || '').replace(/^st-/, '').toUpperCase();
+
 /* --- Ready to deploy: one pre-shipping checklist per unit --- */
 const BENCH_LATLON = [-36.7732, 175.0274];   // the Waiheke bench position every unit is set up with
 function readyChecks(u){
@@ -1646,7 +1692,7 @@ function readyChecks(u){
   // settings + contact
   if (u.s.Sync && !/in sync/i.test(u.s.Sync)) add('warn', 'Settings not applied yet', u.s.Sync);
   add(u.offline ? 'bad' : 'ok', u.offline ? `Not heard from since ${ago(u.lastSeen)}` : `In contact (${ago(u.lastSeen)})`, '');
-  if (!u.pwId) add('info', 'No PredictWind ID linked', 'Add it in Settings when known.', ['settings','Settings']);
+  if (!u.pwId) add('info', 'Not linked to PredictWind', 'Register it in PredictWind with the suggested ID, then link it here.', ['pwlink','Link']);
   if (/bench/i.test(u.deploy || '')) add('info', `Deployment status: ${u.deploy}`, 'Change it to Remote deployment when it ships (Rename / deployment).');
   return C;
 }
@@ -2520,10 +2566,11 @@ document.addEventListener('click', e => {   // batch 2: queue snooze / expand / 
 });
 function openUnit(id){ setCur(id); $('#uPick').value = id; renderUnit(); showTab('unit'); window.scrollTo(0,0); try { history.replaceState(null, '', location.pathname + '#unit=' + id); } catch(e){} }
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-open],[data-qa],[data-ua],[data-bulk],[data-mxc],[data-qc],[data-iccids]'); if (!t) return;
+  const t = e.target.closest('[data-open],[data-qa],[data-ua],[data-bulk],[data-mxc],[data-qc],[data-iccids],[data-copyid]'); if (!t) return;
   if (t.dataset.iccids) return ACT.iccid(t.dataset.iccids.split(','));
   if (t.dataset.open) return openUnit(t.dataset.open);
   if (t.dataset.qa) return ACT[t.dataset.qa]?.(t.dataset.ids ? t.dataset.ids.split(',') : [t.dataset.id]);
+  if (t.dataset.copyid) return copyText(t.dataset.copyid).then(ok => { if (ok) { t.textContent = 'Copied'; setTimeout(() => t.textContent = 'Copy', 1500); } else toast('Copy blocked by the browser: ' + t.dataset.copyid, 6000); });
   if (t.dataset.ua) return ACT[t.dataset.ua]?.([CUR]);
   if (t.dataset.qc) { $('#tmIn').value = t.dataset.qc; return sendTerm(); }
   if (t.dataset.mxc){ const id = t.dataset.mxc; MXSEL.has(id) ? MXSEL.delete(id) : MXSEL.add(id); return renderMatrix(); }
