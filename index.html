@@ -510,7 +510,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-04 12:50';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-04 13:00';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -1647,8 +1647,8 @@ function renderUnit(){
   renderHistory();
 }
 
-// Suggested PredictWind tracking ID: stable, unique per unit and readable (LEAP-E16BC0 for st-e16bc0).
-const pwSuggest = u => 'LEAP-' + String(u.id || '').replace(/^st-/, '').toUpperCase();
+// PredictWind tracking ID: PredictWind registers each unit under its station id (st-e16bc0).
+const pwSuggest = u => String(u.id || '');
 
 /* --- Ready to deploy: one pre-shipping checklist per unit --- */
 const BENCH_LATLON = [-36.7732, 175.0274];   // the Waiheke bench position every unit is set up with
