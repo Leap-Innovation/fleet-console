@@ -272,6 +272,8 @@ th[data-sort]:hover{color:var(--ink)}
       <div class="seg" id="uEvTab"><button data-t="status" aria-pressed="true">Status updates</button><button data-t="wind" aria-pressed="false">Wind data</button></div>
       <span class="sp"></span><button class="btn sm" id="uEvMore">Show more</button><button class="btn sm" id="uEvReload">Reload</button></div>
     <div class="tbl-wrap" style="border:0;max-height:560px"><table id="uEvents"></table></div></div>
+  <div class="card" id="uReadyCard"><div class="row" style="margin-bottom:6px"><h2 style="margin:0">Ready to deploy?</h2><span class="sp"></span><span id="uReadySum" class="faint"></span></div>
+    <ul id="uReady" class="checks" style="list-style:none;margin:0;padding:0"></ul></div>
   <div class="card" id="uCdCard"><div class="row" style="margin-bottom:6px"><h2 style="margin:0">Cellular diagnostic</h2><span class="sp"></span><button class="btn sm" id="uCdHist">Earlier results</button><button class="btn sm" id="uCdRun">Run diagnostic</button></div>
     <div id="uCellDiag" class="faint">—</div></div>
   <div class="card"><div class="row" style="margin-bottom:6px"><h2 style="margin:0">Bring-up history</h2><span class="sp"></span><button class="btn sm" id="uBuReload">Reload</button></div>
@@ -366,7 +368,7 @@ th[data-sort]:hover{color:var(--ink)}
           <div class="grid g2">
             <label class="field"><span>Wind sensor</span><select id="cfSensor"><option value="">Keep (set by the test)</option><option value="windsonic">WindSonic</option><option value="ulp">Calypso ULP</option><option value="auto">Auto-detect</option></select></label>
             <label class="field"><span>Battery</span><select id="cfChem"><option value="">Keep</option><option value="1">LiFePO4</option><option value="0">Li-ion</option></select></label>
-            <label class="field"><span>Backhaul</span><select id="cfBackhaul"><option value="">Keep</option><option value="cellular">Cellular</option><option value="auto">Auto (WiFi, fall back to cellular)</option><option value="wifi">WiFi</option></select></label>
+            <label class="field"><span>Backhaul</span><select id="cfBackhaul" title="With site WiFi given, Keep sets auto"><option value="">Keep (auto if WiFi given)</option><option value="cellular">Cellular</option><option value="auto">Auto (WiFi, fall back to cellular)</option><option value="wifi">WiFi</option></select></label>
             <label class="field"><span>Direction offset (°)</span><input type="number" id="cfDir" min="-359" max="359" placeholder="Keep"></label>
             <label class="field"><span>Site WiFi network</span><input type="text" id="cfSsid" maxlength="32" placeholder="Optional, exact name" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></label>
             <label class="field"><span>WiFi password</span><input type="password" id="cfPw" maxlength="63" autocomplete="off"></label>
@@ -503,12 +505,12 @@ const DEFAULT_CHECKS = [
 ].join('\n');
 const DEFAULTS = {
   endpoint:'https://script.google.com/macros/s/AKfycbxcySVyh-qi_RS4al9aeRdJeT2cls1fgG8pth3qNMKxij1vaMCwVRwQz6l9is5bHV9R/exec', token:'', refreshMin:2, route:'script', aioUser:'Leap_Innovation', cmdFeed:'burns-rock-cmd', aioKey:'',
-  latestFw:'V7.0.1', wifiOtaMinFw:'V6.0.10', iccidMinFw:'V7.1.0', wifiTestMinFw:'V7.2.0', nameMinFw:'V7.3.0', nightUpdMinFw:'V7.4.0', celldiagMinFw:'V7.5.0', autoLatest:true,
+  latestFw:'V7.0.1', wifiOtaMinFw:'V6.0.10', iccidMinFw:'V7.1.0', wifiTestMinFw:'V7.2.0', nameMinFw:'V7.3.0', nightUpdMinFw:'V7.4.0', celldiagMinFw:'V7.5.0', rescueMinFw:'V7.5.1', autoLatest:true,
   otaPattern:'https://github.com/Leap-Innovation/predictwind-firmware-releases/releases/download/{v}/PredictWInd_Weatherstation_Pro_{v}.pws',
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-04 10:50';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-04 12:10';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -594,7 +596,7 @@ function buildUnits(){
     if (w && wv != null && wv > 0 && (w._t || 0) >= (any._t || 0)) battV = wv;   // the per-minute wind row is the freshest battery reading
     const u = {
       id:s.Station, label:s.Label || s.Station, deploy:s['Deployment Status'] || '', s, full, any, fn:f, rows,
-      fw, chem, battV, mode: any.Mode || s.Mode || '',
+      fw, chem, battV, battPct: (() => { const p = [w && num(w['Battery (%)']), num(any['Batt %'] ?? ''), num(s['Batt %'] ?? '')].find(x => x != null && x >= 0); return p ?? null; })(), mode: any.Mode || s.Mode || '',
       // The newest full status decides: a unit on WiFi reports no cellular signal, and the older value kept
       // in Fleet Settings must not be shown as if it were current (it is kept as rsrpOld).
       rsrp: full._t ? num(full.RSRP) : num(s.RSRP), rsrpOld: num(s.RSRP), rsrq: num(full.RSRQ), cinr: num(full.CINR), band: full.Band,
@@ -779,6 +781,14 @@ function issuesFor(u){
   if (/probation/i.test(u.upd)) add(0, 'Update on probation', 'New firmware is running on probation. Check it reports normally after the next reboot.', [['status','Status']]);
   { const pw = pwState(u); if (pw.s === 'fail' && !u.dormant) add(2, 'PredictWind forwarding failing', `ID ${u.pwId} · ${pw.txt.replace(/^failing: /, '')}`, [['settings','Settings']]); }
   if (u.cdiag && u.cdiag._t && NOW - u.cdiag._t < 3*864e5 && cdiagLevel(u.cdiag) === 'bad') add(1, 'Cellular diagnostic', `${u.cdiag.Verdict} · ${ago(u.cdiag._t)}`, [['celldiag','Run again']]);
+  if (u.bh === 'cell' && (u.ssid || u.wifiRec?.ssid) && !u.offline) {
+    const rescue = cmpVer(u.fw, cfg.rescueMinFw) >= 0;
+    add(rescue ? 0 : 1, 'Cellular only, WiFi saved', rescue
+      ? `It only uses the saved WiFi ('${u.ssid || u.wifiRec.ssid}') as a rescue if cellular fails. Auto would use it whenever it works.`
+      : `It never uses the saved WiFi ('${u.ssid || u.wifiRec.ssid}'). If its SIM stops working it goes dark and can't be reached. Switch to auto, or update to ${cfg.rescueMinFw}+ (WiFi rescue).`, [['backhaul','Backhaul']]);
+  }
+  { const rr = (u.rows || []).find(r => r._t && NOW - r._t < 864e5 && /rescued over WiFi/i.test(r.Event || ''));
+    if (rr) add(2, 'Cellular failing, rescued over WiFi', `Since ${fmtTime(rr._t)} it has only been reachable over WiFi. Check the SIM / roaming (run the cellular diagnostic).`, [['celldiag','Diagnose']]); }
   if (u.rsrp != null && u.rsrp < -110 && !u.offline) add(1, 'Weak signal', `RSRP ${u.rsrp} dBm`, [['bandscan','Band scan']]);
   if ((u.txf ?? 0) >= 5) add(1, 'Transmit failures', `${u.txf} failed sends recently`);
   if (u.s.Force && u.s.Force !== '0') add(1, 'Force mode left on', `force=${u.s.Force}`, [['force0','Clear']]);
@@ -997,6 +1007,8 @@ const ACT = {
         ${(() => { const seen = ids.length === 1 ? seenNetworks(BY[ids[0]]) : []; return seen.length ? `<div class="field"><span>Networks the unit could see last time (tap to use the exact name)</span><div class="row">${seen.map(n => `<button type="button" class="btn sm mono" data-ssid="${esc(n)}">${esc(n)}</button>`).join('')}</div></div>` : ''; })()}
         <label class="field"><span>Network (SSID), exactly as it appears in a WiFi scan</span><input type="text" id="mSsid" value="${esc(pre)}" maxlength="32" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></label>
         <label class="field"><span>Password</span><input type="password" id="mPw" maxlength="63"></label>
+        ${(() => { const cell = ids.filter(id => BY[id]?.bh === 'cell'); return cell.length ? `<label class="inline"><input type="checkbox" id="mAuto" checked> Also switch ${cell.length === 1 && ids.length === 1 ? 'it' : cell.length + ' of them'} from cellular only to <b>auto</b> (WiFi, falling back to cellular)</label>
+        <div class="faint small">${cell.length === 1 && ids.length === 1 ? 'It is' : 'They are'} set to cellular only, so ${cell.length === 1 && ids.length === 1 ? 'it' : 'they'} would never use this WiFi, even if the SIM stopped working.</div>` : ''; })()}
         <label class="inline"><input type="checkbox" id="mThenUpd"> Then update the firmware over this WiFi</label>
         <div class="faint small">The update goes as one self-contained command (<span class="mono">wifiget</span>, network + password + file), so it still works if the stored details didn't land first.</div>
         <div id="mErr" class="faint"></div>
@@ -1028,11 +1040,12 @@ const ACT = {
             : x.wifi?.s === 'proven' ? `These details are working on ${esc(x.label)}.` : `These details are saved for ${esc(x.label)} but not proven to work yet.`;
           v(); if (x) { e.innerHTML = ''; b.disabled = false; }
         };
-        m.__collect = () => ({ssid:s.value.trim(), pw:p.value, upd:m.querySelector('#mThenUpd').checked, from: f ? f.value : ''});
+        m.__collect = () => ({ssid:s.value.trim(), pw:p.value, upd:m.querySelector('#mThenUpd').checked, from: f ? f.value : '', auto: !!m.querySelector('#mAuto')?.checked});
       }});
     if (!res) return;
     const t0 = Date.now();
     const n = await sendMany(ids, res.from ? 'wificreds=COPY' : `wificreds=${res.ssid}|${res.pw}`, 'WiFi creds', res.from);
+    if (n && res.auto) { const cell = ids.filter(id => BY[id]?.bh === 'cell'); if (cell.length) await sendMany(cell, 'backhaul=auto', 'Backhaul: auto'); }
     if (res.upd && n === ids.length){
       // The shared command feed keeps only its latest value, so give each unit time to collect the creds,
       // then send ONE self-contained update command (wifiget = network + password + file, like the hotspot method).
@@ -1567,6 +1580,7 @@ function renderUnit(){
   ]);
   renderBringupHist();
   renderCellDiag();
+  renderReady();
   const A = [['settings','Settings…'],['rename','Rename'],['status','Request status'],['update',`Update to ${cfg.latestFw}`, !u.behind],['creds','Push WiFi creds'],['bandscan','Band scan'],['celldiag','Cellular diagnostic', false, false, cmpVer(u.fw, cfg.celldiagMinFw) < 0 ? `Needs firmware ${cfg.celldiagMinFw}+` : ''],['iccid','Request SIM ICCID', false, false, cmpVer(u.fw, cfg.iccidMinFw) < 0 ? `Needs firmware ${cfg.iccidMinFw}+` : ''],['diroffset','Dir offset'],['backhaul','Backhaul'],['daymode', u.s.Force && u.s.Force !== '0' ? `Day/night: forced ${u.s.Force === '1' ? 'day' : 'night'}` : 'Day/night mode'],['restart','Restart','',1],['storage','Storage','',1],['revert','Revert firmware','',1]];
   if (u.storage) A.splice(A.findIndex(x => x[0]==='storage'),1,['unstore','Unpark']);
   const _ab = ([a,l,dis,d,tip]) => `<button class="btn ${d?'danger':''} ${a==='update'&&u.path==='remote'?'pri':''}" data-ua="${a}" ${dis?'disabled title="Already on latest"':''} ${tip?`title="${esc(tip)}"`:''}>${esc(l)}${tip?' <span class="faint" style="font-size:11.5px">· '+esc(cfg.iccidMinFw)+'+</span>':''}</button>`;
@@ -1588,6 +1602,64 @@ function renderUnit(){
   renderPending(u.id);
   renderEvents();
   renderHistory();
+}
+
+/* --- Ready to deploy: one pre-shipping checklist per unit --- */
+const BENCH_LATLON = [-36.7732, 175.0274];   // the Waiheke bench position every unit is set up with
+function readyChecks(u){
+  const C = [], add = (lvl, t, d, act) => C.push({lvl, t, d, act});   // lvl: ok | warn | bad | info
+  const rows = (u.rows || []).filter(r => r._t && NOW - r._t < 48*3600e3);
+  // firmware
+  add(u.behind ? 'warn' : 'ok', u.behind ? `Firmware ${u.fw}, latest is ${cfg.latestFw}` : `Firmware ${u.fw} (latest)`,
+      u.behind ? 'Update on the bench, while it has WiFi.' : '', u.behind ? ['update','Update'] : null);
+  // location
+  const lat = num(u.s.Lat), lon = num(u.s.Lon);
+  const bench = lat != null && lon != null && Math.abs(lat - BENCH_LATLON[0]) < 0.01 && Math.abs(lon - BENCH_LATLON[1]) < 0.01;
+  add(lat == null || lon == null ? 'bad' : bench ? 'warn' : 'ok',
+      lat == null || lon == null ? 'Location not set' : bench ? 'Location is still the Waiheke bench position' : `Location ${lat.toFixed(3)}, ${lon.toFixed(3)}`,
+      bench ? 'Day/night switching follows the sun at this position. Set the real site before it goes, unless it stays near Waiheke.' : '', ['settings','Settings']);
+  // backhaul vs WiFi
+  const wifiSaved = !!(u.ssid || u.wifiRec?.ssid), rescue = cmpVer(u.fw, cfg.rescueMinFw) >= 0;
+  if (u.bh === 'cell') add(wifiSaved ? (rescue ? 'info' : 'warn') : 'ok', wifiSaved ? 'Cellular only, with WiFi saved' : 'Cellular only (no WiFi saved)',
+      wifiSaved ? (rescue ? 'Uses the WiFi only as a rescue if cellular fails. Auto uses it whenever it works.' : `Never uses the WiFi: if the SIM fails it goes dark. Switch to auto or update to ${cfg.rescueMinFw}+.`) : 'Fine if there is no WiFi on site.', ['backhaul','Backhaul']);
+  else if (u.bh === 'wifi') add(wifiSaved ? 'warn' : 'bad', 'WiFi only', wifiSaved ? 'Cellular is only used for occasional recovery checks. Auto is safer unless that is intended.' : 'WiFi only with no WiFi saved.', ['backhaul','Backhaul']);
+  else if (u.bh === 'auto') add('ok', wifiSaved ? `Auto: WiFi ('${u.ssid || u.wifiRec.ssid}'), falling back to cellular` : 'Auto (no WiFi saved, so cellular)', wifiSaved ? 'Check that network exists at the site, or push the site WiFi when it gets there.' : '');
+  else add('info', 'Backhaul not reported yet', '');
+  // wind sensor
+  const w = u.wind;
+  if (!w) add('bad', 'No wind readings', '');
+  else if (w.spd == null) add('bad', 'Wind sensor: no valid samples in the latest reading', `Latest reading ${ago(w.t)}. Check the sensor is connected.`);
+  else add(NOW - w.t > 30*60e3 ? 'warn' : 'ok', `Wind sensor reading (${w.spd} kt, ${ago(w.t)})`, NOW - w.t > 30*60e3 ? 'Not heard from recently.' : '');
+  // charging + battery
+  const pk = Math.max(0, ...rows.map(r => num(r['Peak chg mA']) ?? 0));
+  add(pk > 50 ? 'ok' : rows.length ? 'warn' : 'info', pk > 50 ? `Charging works (up to ${pk} mA in 48 h)` : rows.length ? 'No charge current seen in 48 h' : 'Charging: no status in 48 h', pk > 50 ? '' : 'Check the panel and charger before it goes.');
+  if (u.battPct != null) add(u.battPct >= 85 ? 'ok' : u.battPct >= 60 ? 'warn' : 'bad', `Battery ${u.battPct.toFixed(0)}% (${u.battV?.toFixed(3) ?? '?'} V)`, u.battPct >= 85 ? '' : 'Ship as full as possible.');
+  else add('warn', `Battery ${u.battV != null ? u.battV.toFixed(3) + ' V, ' : ''}% not known yet`, 'The gauge sets itself after a full charge. Charge it fully before it goes.');
+  // stability
+  const crashes = rows.filter(r => /Crash|Brownout/i.test(r.Event || '') && r.FW === u.fw);
+  add(crashes.length ? 'bad' : 'ok', crashes.length ? `${crashes.length} crash/brownout row${crashes.length === 1 ? '' : 's'} on ${u.fw} in 48 h` : `No crashes on ${u.fw} in 48 h`, crashes.length ? `Latest: ${crashes[0].Event}, ${ago(crashes[0]._t)}` : '');
+  // cellular / SIM
+  const cd = u.cdiag;
+  if (cmpVer(u.fw, cfg.celldiagMinFw) < 0) add('info', 'Cellular diagnostic needs firmware ' + cfg.celldiagMinFw, '');
+  else if (!cd) add('warn', 'Cellular diagnostic not run', 'Run it on the current SIM as a baseline (and to confirm the SIM is read).', ['celldiag','Run']);
+  else add(cdiagLevel(cd) === 'good' ? 'ok' : 'info', `Cellular diagnostic: ${cd.Verdict}`, `${ago(cd._t)}. A roaming SIM is expected to be refused or not register here.`, ['celldiag','Run again']);
+  // settings + contact
+  if (u.s.Sync && !/in sync/i.test(u.s.Sync)) add('warn', 'Settings not applied yet', u.s.Sync);
+  add(u.offline ? 'bad' : 'ok', u.offline ? `Not heard from since ${ago(u.lastSeen)}` : `In contact (${ago(u.lastSeen)})`, '');
+  if (!u.pwId) add('info', 'No PredictWind ID linked', 'Add it in Settings when known.', ['settings','Settings']);
+  if (/bench/i.test(u.deploy || '')) add('info', `Deployment status: ${u.deploy}`, 'Change it to Remote deployment when it ships (Rename / deployment).');
+  return C;
+}
+function renderReady(){
+  const u = BY[CUR], el = $('#uReady'); if (!u || !el) return;
+  const C = readyChecks(u), icon = {ok:'✓', warn:'⚠', bad:'✗', info:'ℹ'}, col = {ok:'var(--good)', warn:'var(--warn)', bad:'var(--bad)', info:'var(--ink-2)'};
+  const nb = C.filter(c => c.lvl === 'bad').length, nw = C.filter(c => c.lvl === 'warn').length;
+  $('#uReadySum').innerHTML = nb ? `<span style="color:var(--bad)">${nb} to fix</span>${nw ? ` · ${nw} to check` : ''}` : nw ? `<span style="color:var(--warn)">${nw} to check</span>` : '<span style="color:var(--good)">all clear</span>';
+  el.innerHTML = C.map(c => `<li class="row" style="gap:8px;align-items:flex-start;padding:5px 0;border-top:1px solid var(--line)">
+      <span style="width:16px;color:${col[c.lvl]};font-weight:600">${icon[c.lvl]}</span>
+      <div style="flex:1"><div>${esc(c.t)}</div>${c.d ? `<div class="faint small">${esc(c.d)}</div>` : ''}</div>
+      ${c.act ? `<button class="btn sm" data-ready="${c.act[0]}">${esc(c.act[1])}</button>` : ''}</li>`).join('');
+  el.querySelectorAll('[data-ready]').forEach(b => b.onclick = () => ACT[b.dataset.ready]?.([u.id]));
 }
 
 /* --- Cellular diagnostic (firmware V7.5.0 'celldiag', Apps Script GS82 'Cell Diag' tab) --- */
@@ -2003,7 +2075,10 @@ async function serWrite(text){
 const sendLine = async (s, shown) => { await serWrite(s + '\r\n'); addLine('› ' + (shown ?? (s === '' ? '[Enter]' : s)), 'tx'); };
 async function serReset(){
   if (!SER.port) return;
-  try { await SER.port.setSignals({ dataTerminalReady:false, requestToSend:true }); await sleep(120); await SER.port.setSignals({ dataTerminalReady:false, requestToSend:false }); termSys('reset pulse sent'); }
+  // Release DTR (= BOOT/IO0) on its own first, then pulse RTS (= EN). Changing both in one step could be
+  // read by the S3's USB-serial bridge as a 'reset into download' and leave the unit at 'waiting for download'.
+  try { await SER.port.setSignals({ dataTerminalReady:false, requestToSend:false }); await sleep(100);
+        await SER.port.setSignals({ requestToSend:true }); await sleep(150); await SER.port.setSignals({ requestToSend:false }); termSys('reset pulse sent'); }
   catch(e){ termSys('reset not supported on this port: ' + e.message); }
 }
 function onBytes(u8){
@@ -2313,7 +2388,10 @@ async function sendConfig(){
   if ($('#cfDir').value !== '') cmds.push(['diroffset=' + Math.round(+$('#cfDir').value)]);
   const ssid = $('#cfSsid').value.trim(), pw = $('#cfPw').value;
   if (ssid){ if (/\|/.test(ssid + pw)) return toast('The | character is not allowed in WiFi details'); cmds.push([`wificreds=${ssid}|${pw}`, `wificreds=${ssid}|••••`]); }
-  if ($('#cfBackhaul').value) cmds.push(['backhaul=' + $('#cfBackhaul').value]);
+  // A unit with site WiFi saved but left on cellular only would never use it (not even if the SIM dies),
+  // so WiFi details with backhaul on "Keep" set auto.
+  const bhSel = $('#cfBackhaul').value || (ssid ? 'auto' : '');
+  if (bhSel) cmds.push(['backhaul=' + bhSel, bhSel === 'auto' && !$('#cfBackhaul').value ? 'backhaul=auto (WiFi given)' : undefined]);
   if ($('#cfSensor').value) cmds.push(['sensor=' + $('#cfSensor').value]);
   if (!cmds.length) return wzDone('config', 'skip');
   WZ.cfgRes = cmds.map(([c, s]) => ({ c, shown: s || c, ok: null })); WZ.cfg = {}; renderCfgRes();
