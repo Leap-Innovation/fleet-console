@@ -160,7 +160,10 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
 .cmp-units label.on{border-color:var(--ink-3);background:var(--surface-2)}
 .cmp-units input{display:none}
 .sw{width:10px;height:10px;border-radius:3px;display:inline-block;background:var(--line-2);flex:none}
-.s-c{fill:none;stroke-width:1.7} .s-r{stroke:#d97706;fill:none;stroke-width:1.7} .s-r2{stroke:#d97706;fill:none;stroke-width:1.5;stroke-dasharray:5 4;opacity:.7} .axis .ax-r{fill:#b45309}
+.s-c{fill:none;stroke-width:1.7}
+.scanlist{margin-top:6px;border:1px solid var(--line);border-radius:8px;padding:6px;max-height:220px;overflow:auto}
+.scanrow{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border:0;background:none;border-radius:6px;cursor:pointer;font:inherit;color:inherit}
+.scanrow:hover{background:var(--surface-2)} .scanrow.on{background:var(--info-bg);outline:1px solid var(--focus)} .s-r{stroke:#d97706;fill:none;stroke-width:1.7} .s-r2{stroke:#d97706;fill:none;stroke-width:1.5;stroke-dasharray:5 4;opacity:.7} .axis .ax-r{fill:#b45309}
 .phead{display:flex;align-items:flex-end;gap:12px;margin:2px 0 2px}
 .ptitle{font-size:19px;font-weight:600;line-height:1.25}
 .agroup{display:grid;grid-template-columns:96px 1fr;align-items:start;gap:8px;padding:8px 0;border-top:1px solid var(--line, rgba(128,128,128,.22))}
@@ -370,9 +373,10 @@ th[data-sort]:hover{color:var(--ink)}
             <label class="field"><span>Battery</span><select id="cfChem"><option value="">Keep</option><option value="1">LiFePO4</option><option value="0">Li-ion</option></select></label>
             <label class="field"><span>Backhaul</span><select id="cfBackhaul" title="With site WiFi given, Keep sets auto"><option value="">Keep (auto if WiFi given)</option><option value="cellular">Cellular</option><option value="auto">Auto (WiFi, fall back to cellular)</option><option value="wifi">WiFi</option></select></label>
             <label class="field"><span>Direction offset (°)</span><input type="number" id="cfDir" min="-359" max="359" placeholder="Keep"></label>
-            <label class="field"><span>Site WiFi network</span><input type="text" id="cfSsid" maxlength="32" placeholder="Optional, exact name" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></label>
+            <label class="field"><span>Site WiFi network <button type="button" class="btn sm" id="cfScan" style="margin-left:6px" title="Ask the unit which networks it can see (firmware V7.6.1+)">Scan</button></span><input type="text" id="cfSsid" maxlength="32" placeholder="Optional, exact name, or press Scan" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></label>
             <label class="field"><span>WiFi password</span><input type="password" id="cfPw" maxlength="63" autocomplete="off"></label>
           </div>
+          <div id="cfScanList" class="scanlist" hidden></div>
           <label class="inline"><input type="checkbox" id="cfForce" checked> Make sure force mode is off (<span class="mono">force=0</span>)</label>
           <div class="row"><button class="btn pri" id="cfSend" disabled>Send to unit over USB</button><span class="sp"></span><button class="btn sm" data-skip="config">Nothing to change, skip</button></div>
           <ul class="checks" id="cfResults"></ul>
@@ -510,7 +514,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-04 13:00';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-08 13:00';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -2141,7 +2145,7 @@ function waitForLine(re, ms){ return new Promise(res => { const w = { re, res, t
 function addLine(text, kind){
   const L = {t: Date.now(), text, kind}; SER.lines.push(L); if (SER.lines.length > MAX_LINES) SER.lines.splice(0, SER.lines.length - MAX_LINES);
   if (kind === 'rx'){
-    extractIdent(text); parseLine(text);
+    extractIdent(text); parseLine(text); if (SCAN_HOOK) SCAN_HOOK(text);
     for (const w of [...WAITERS]) { const m = text.match(w.re); if (m){ clearTimeout(w.t); WAITERS.splice(WAITERS.indexOf(w),1); w.res(m); } }
   }
   termAppend(L);
@@ -2415,6 +2419,31 @@ function finishTest(v){
 }
 
 /* --- step 4: bench config over USB --- */
+// WiFi scan: the unit (firmware V7.6.1+) lists what it can see; picking one fills the exact network name.
+async function cfScan(){
+  const btn = $('#cfScan'), box = $('#cfScanList');
+  if (!SER.open) return toast('Connect the unit over USB first');
+  btn.disabled = true; btn.textContent = 'Scanning…'; box.hidden = false; box.innerHTML = '<div class="faint small">Asking the unit to scan (a few seconds)…</div>';
+  const nets = [], onLine = text => { const m = text.match(/\[WiFi\]\s+net\|(-?\d+)\|(\d+)\|(open|secured)\|(.*)$/); if (m) nets.push({rssi:+m[1], ch:+m[2], open:m[3]==='open', ssid:m[4]}); };
+  SCAN_HOOK = onLine;
+  try {
+    const unknown = waitForLine(/\[CMD\]\s+Unknown command: '(?:\d+:)?wifiscan'/, 8000);
+    const done = waitForLine(/\[WiFi\]\s+Scan done/, 20000);
+    await sendLine('wifiscan');
+    const r = await Promise.race([done.then(m => m ? 'done' : 'timeout'), unknown.then(m => m ? 'unknown' : new Promise(() => {}))]);
+    if (r === 'unknown') { box.innerHTML = '<div class="faint small">This firmware can\'t scan. It needs V7.6.1 or newer (flash the latest in step 3). Type the exact name instead.</div>'; return; }
+    if (r === 'timeout' && !nets.length) { box.innerHTML = '<div class="faint small">No answer. Is the unit running production firmware in day mode, with USB attached? Wait for <span class="mono">day-mode command line ready</span>, then try again.</div>'; return; }
+    if (!nets.length) { box.innerHTML = '<div class="faint small">The unit sees no WiFi networks here. It only sees 2.4 GHz networks.</div>'; return; }
+    const bars = r => { const n = r >= -60 ? 4 : r >= -70 ? 3 : r >= -80 ? 2 : 1, cl = n >= 3 ? 'good' : n === 2 ? 'warn' : 'bad'; return `<span class="bars ${cl}">${[5,8,11,14].map((h,i) => `<i class="${i<n?'on':''}" style="height:${h}px"></i>`).join('')}</span>`; };
+    box.innerHTML = `<div class="faint small" style="margin-bottom:4px">${nets.length} network${nets.length===1?'':'s'} the unit can see (2.4 GHz only). Tap one:</div>` + nets.map((n, i) =>
+      `<button type="button" class="scanrow" data-i="${i}">${bars(n.rssi)}<span class="mono" style="flex:1;text-align:left">${esc(n.ssid)}</span><span class="faint small">${n.rssi} dBm${n.open ? ' · open' : ''}${n.rssi < -80 ? ' · weak' : ''}</span></button>`).join('');
+    box.querySelectorAll('.scanrow').forEach(b => b.onclick = () => { const n = nets[+b.dataset.i]; $('#cfSsid').value = n.ssid; box.querySelectorAll('.scanrow').forEach(x => x.classList.toggle('on', x === b));
+      if (n.open) { $('#cfPw').value = ''; toast('Open network: no password needed'); } else $('#cfPw').focus(); });
+  } catch(e){ box.innerHTML = `<div class="faint small">Scan failed: ${esc(e.message)}</div>`; }
+  finally { SCAN_HOOK = null; btn.disabled = false; btn.textContent = 'Scan'; }
+}
+var SCAN_HOOK = null;
+$('#cfScan').onclick = cfScan;
 function renderCfgRes(){ $('#cfResults').innerHTML = WZ.cfgRes.map(r => {
   const w = r.wifi, wl = !w ? '' : w === 'testing' ? '<li><span class="nm">↳ Testing the WiFi (join + internet)…</span><span class="chip">Testing</span></li>'
     : w.res === 'OK' ? `<li><span class="nm">↳ WiFi works</span><span class="dt">${esc(w.detail)}${w.rssi?` · ${w.rssi} dBm`:''}</span><span class="chip good">OK</span></li>`
