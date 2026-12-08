@@ -134,7 +134,7 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
 .bulk{position:sticky;bottom:12px;margin-top:12px;display:none}
 .bulk.on{display:flex}
 .hide-sm{} @media (max-width:700px){.hide-sm{display:none}}
-.bu-grid{grid-template-columns:minmax(0,460px) minmax(0,1fr);align-items:start}
+.bu-grid{grid-template-columns:1fr;align-items:start}   /* runner on top, serial log full width below */
 @media (max-width:1050px){.bu-grid{grid-template-columns:1fr}}
 .conn{padding:10px 14px}
 .step-h{display:flex;align-items:center;gap:10px;cursor:pointer;user-select:none}
@@ -148,8 +148,34 @@ label.inline{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
 .checks li.cur{background:var(--surface-2)}
 .small{font-size:12.5px}
 .term .q{color:#f0c674}
-.term-card{min-width:0;position:sticky;top:100px}
-.term-card .term{height:calc(100vh - 290px);min-height:360px}
+.term-card{min-width:0}
+.term-card .term{height:380px;min-height:240px;resize:vertical}
+/* guided test runner */
+.strip{display:flex;gap:3px;flex-wrap:wrap;margin:4px 0 2px}
+.strip .grp{display:flex;flex-direction:column;gap:3px;flex:1 1 auto;min-width:60px}
+.strip .gl{font-size:11px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.04em}
+.strip .segs{display:flex;gap:3px}
+.strip .seg{flex:1;height:12px;border-radius:3px;background:var(--surface-2);border:1px solid var(--line);cursor:default}
+.strip .seg.pass{background:var(--good);border-color:var(--good)} .strip .seg.fail{background:var(--bad);border-color:var(--bad)}
+.strip .seg.skip,.strip .seg.info{background:var(--ink-3, #b9bec6);border-color:transparent} .strip .seg.cur{outline:2px solid var(--focus);outline-offset:1px}
+.tcard{border:2px solid var(--line);border-radius:12px;padding:16px 18px;background:var(--surface)}
+.tcard.wait{border-color:var(--warn);background:var(--warn-bg)} .tcard.bad{border-color:var(--bad);background:var(--bad-bg, #fdecec)} .tcard.good{border-color:var(--good)}
+.tcard .tc-n{font-size:12.5px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.05em}
+.tcard .tc-t{font-size:22px;font-weight:650;margin:2px 0 4px}
+.tcard .tc-what{color:var(--ink-2);margin-bottom:10px}
+.tcard .tc-do{font-size:20px;font-weight:600;line-height:1.35;margin:10px 0}
+.tcard .tc-do:before{content:'Do this now';display:block;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--warn);margin-bottom:2px}
+.tcard .tc-q{font-size:20px;font-weight:600;line-height:1.35;margin:10px 0}
+.tcard .tc-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.tcard .tc-acts .btn{font-size:15px;padding:8px 16px}
+.tcard .tc-val{font-size:18px;font-weight:600;font-family:var(--mono)}
+.tcard .setup li{padding:6px 0;border-bottom:1px solid var(--line);list-style:none} .tcard .setup{padding:0;margin:8px 0}
+.tcard .setup label{display:flex;gap:10px;align-items:center;font-size:16px;cursor:pointer}
+.tcard .setup input{width:20px;height:20px}
+.tcard .help{margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--surface);border:1px solid var(--line)}
+.tcard pre.lg{max-height:180px;overflow:auto;font-size:11.5px;background:#0d0f12;color:#d7dde4;padding:8px;border-radius:6px;white-space:pre-wrap;margin:8px 0 0}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--focus);border-radius:50%;animation:sp 0.9s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes sp{to{transform:rotate(360deg)}}
 .pwwrap{display:flex;gap:6px;align-items:stretch}
 .pwwrap input{flex:1;min-width:0}
 .eye{border:1px solid var(--line-2);background:var(--surface);border-radius:var(--r-s);width:36px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ink-2);flex:none}
@@ -347,12 +373,23 @@ th[data-sort]:hover{color:var(--ink)}
       <div class="card step" data-step="runTest">
         <div class="step-h"><span class="sn">2</span><h2>Run the bring-up tests</h2><span class="sp"></span><span class="verdict" id="tVerdict"></span><span class="chip" data-st></span></div>
         <div class="step-b stack">
-          <div class="row"><button class="btn pri" id="tStart" disabled>Start all 21 tests</button>
-            <label class="inline"><input type="checkbox" id="tAuto" checked> Go straight to the next test</label><span class="sp"></span>
+          <div id="tPre" class="stack">
+            <div class="faint">Fill these in first: the console answers the unit's questions for you, so the run only stops for things you need to do or check.</div>
+            <div class="grid g2" style="gap:8px 14px">
+              <label class="field"><span>Unit name <span class="faint">(sheet Label + its WiFi network PW-&lt;name&gt;)</span></span><input type="text" id="tName" maxlength="24" placeholder="e.g. Moke"></label>
+              <label class="field"><span>Tester</span><input type="text" id="tTester" maxlength="30" placeholder="Your name"></label>
+              <label class="field"><span>Site WiFi network <span class="faint">(optional: blank = pick from the scan when the WiFi test comes)</span></span><input type="text" id="tSsid" maxlength="32" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" placeholder="Leave blank to pick from a list"></label>
+              <label class="field"><span>WiFi password</span><input type="password" id="tPw" maxlength="63" autocomplete="new-password"></label>
+            </div>
+            <ul class="checks"><li><label class="inline"><input type="checkbox" id="tPreBatt"> Running on <b>battery</b>, with a <b>data-only</b> USB cable to this computer</label></li></ul>
+          </div>
+          <div class="row"><button class="btn pri" id="tStart" disabled>Start the tests</button>
+            <label class="inline" title="Run the next test by itself after a pass when it needs no set-up"><input type="checkbox" id="tAuto" checked> Go straight to the next test</label>
+            <label class="inline" title="Beep and flash the tab when the unit needs you"><input type="checkbox" id="tBeep" checked> Beep when it needs me</label><span class="sp"></span>
             <button class="btn sm" id="tAnyway" hidden>Continue anyway</button></div>
-          <label class="field"><span>Unit name (the test asks for it at "Register in sheet"; becomes the sheet Label and the unit's WiFi network PW-&lt;name&gt;)</span><input type="text" id="tName" maxlength="24" placeholder="e.g. Moke"></label>
-          <div class="faint small">Run on battery with a data-only USB cable. The unit asks questions as it goes (they pop up above). Two tests reboot it, and the console reconnects by itself.</div>
-          <ul class="checks" id="tChecks"></ul>
+          <div id="tStrip" class="strip"></div>
+          <div id="tCard" class="tcard" hidden></div>
+          <details id="tAll"><summary class="faint" style="cursor:pointer">All tests</summary><ul class="checks" id="tChecks"></ul></details>
           <dl class="kv" id="tRec"></dl>
         </div>
       </div>
@@ -514,7 +551,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-08 13:30';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-08 21:00';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -2272,11 +2309,45 @@ async function reopenAfterFlash(port){
 }
 
 /* ===================== commissioning wizard ===================== */
-const GX = ["Battery cells","I2C bus","INA228","Rail -> gauge ready","BME280","Battery voltage","Solar inputs","Charge current","Current direction",
+// Test list. Bring-up 1.29.0+ sends its own (@TESTS); this is the 1.28.0 list, used until then.
+let GX = ["Battery cells","I2C bus","INA228","Rail -> gauge ready","BME280","Battery voltage","Solar inputs","Charge current","Current direction",
   "Sensor detect + 12V","Wind sensor warmup","Wind sensor data","SIM","LTE attach","Antenna signal","Time sync (SNTP)","Register in sheet",
-  "Current draw","Reed magnet","Deep-sleep wake","Sleep/wake cycle"];
+  "WiFi connect + report-in","Current draw","Reed magnet","Deep-sleep wake","Sleep/wake cycle"];
+const GX_KEY = {"Battery cells":"cells","I2C bus":"i2c","INA228":"ina","Rail -> gauge ready":"rail","BME280":"bme","Battery voltage":"battv","Solar inputs":"chg",
+  "Charge current":"chgcur","Current direction":"isign","Sensor detect + 12V":"wspwr","Wind sensor warmup":"warmup","Wind sensor data":"wsdata","SIM":"sim",
+  "LTE attach":"attach","Antenna signal":"signal","Time sync (SNTP)":"sntp","Register in sheet":"register","WiFi connect + report-in":"wifi",
+  "Current draw":"curr","Reed magnet":"reed","Deep-sleep wake":"reedwake","Sleep/wake cycle":"cycle"};
+const GX_GROUP = [['Power',['cells','i2c','ina','rail','bme','battv','chg','chgcur','isign']],['Sensor',['wspwr','warmup','wsdata']],
+  ['Cellular',['sim','attach','signal','sntp','register']],['WiFi',['wifi']],['Load + sleep',['curr','reed','reedwake','cycle']]];
+// What each test checks (one line), set-up to confirm before it runs, and what to check if it fails.
+const GX_INFO = {
+  cells:{what:'Each battery cell is connected and reads a sane voltage.', setup:['Battery pack plugged in'], help:'Check the pack is plugged in firmly and every cell reads. A loose balance lead or a missing cell fails this.'},
+  i2c:{what:'The sensors on the I2C bus answer.', help:'Nothing (or not everything) answered. Check the INA228 and BME280 are seated and the 3V3 rail is up.'},
+  ina:{what:'The battery monitor (INA228) reads voltage and current.', help:'The battery monitor did not respond. Reseat it and check the solder on its I2C pins.'},
+  rail:{what:'The 3V3 rail comes up and the battery gauge is ready in time.', help:'Slow or no rail. Check the 3V3 rail for a short and that the series-resistor fix is fitted.'},
+  bme:{what:'The environment sensor (temperature, pressure, humidity) reads sensibly.', help:'The BME280 did not respond or read nonsense. Check it is fitted and undamaged.'},
+  battv:{what:'The battery voltage is in range for LiFePO4.', help:'Out of range: flat pack, wrong chemistry or a cell problem. Charge it and check the pack type.'},
+  chg:{what:'Both solar inputs charge on their own (watch the orange CHARGE LED).', setup:['Both solar panels connected (ports A and B)','Panels facing a light, or a bright lamp'], help:'The CHARGE LED did not come on. Use more light, check both panel connectors and the blocking diodes. The log says which port failed.'},
+  chgcur:{what:'The charger delivers at least 400 mA from USB, and the current reads the right way round.', setup:['USB charge cable to hand (from a source that can supply 1 A)'], help:'Below 400 mA: use a 1 A USB source and a short cable (a nearly full pack also charges slowly). "Charging reads POSITIVE" means the current sensor is fitted backwards: do not ship.'},
+  isign:{what:'Charge and discharge current read with the right signs.', help:'Same sign both ways, or reversed: the INA228 / shunt is fitted the wrong way round. Do not ship.'},
+  wspwr:{what:'The wind sensor is detected and gets the right 12 V.', setup:['Wind sensor plugged in'], help:'Sensor not detected or wrong 12 V. Check the sensor cable and connector; the log shows the 12 V reading.'},
+  warmup:{what:'How long the wind sensor takes to give its first valid reading.', setup:['Wind sensor plugged in'], help:'Too slow or no valid reading. Check the cable; a WindSonic may need provisioning (menu 25).'},
+  wsdata:{what:'Wind speed and direction respond when you move the sensor.', setup:['Wind sensor plugged in and free to turn / blow on'], help:'No valid data, or no response when moved. Check the wiring and that nothing blocks the sensor.'},
+  sim:{what:'The SIM card is read.', help:'SIM not read. Check it is seated the right way round and the tray is closed.'},
+  attach:{what:'The modem registers on the cellular network.', setup:['Antenna fitted'], help:'Did not register. Check the antenna, the signal at the bench and that the SIM is active (menu 31 shows why).'},
+  signal:{what:'Antenna signal over 20 seconds.', setup:['Antenna fitted and vertical, away from metal'], help:'Signal weak. Hold the antenna vertical, away from metal; try near a window.'},
+  sntp:{what:'The unit gets the time over the network.', help:'No time sync. If attach passed, it is usually a data / APN problem.'},
+  register:{what:'Registers the unit in the Google Sheet (and stores its name).', help:'Could not publish. Check the SIM data works (did attach pass?) and the Adafruit IO settings.'},
+  wifi:{what:'Joins the site WiFi, stores it, and reports in over WiFi.', help:'Did not join or could not report. Pick the network from the list, check the password, and that it is 2.4 GHz.'},
+  curr:{what:'Battery-only current draw, idle and with the sensor on (also checks the current sign).', setup:['USB charge cable UNPLUGGED','Solar panels UNPLUGGED','Wind sensor plugged in','Only the data-only USB cable to this computer'], help:'Out of range: it must be battery only (no USB charge cable, no solar) with the sensor plugged in. "Reads NEGATIVE" means a charger is still connected, or the current sensor is fitted backwards.'},
+  reed:{what:'The reed switch sees the magnet.', setup:['Magnet to hand'], help:'Magnet not seen. Hold it right on the reed position; check the reed switch.'},
+  reedwake:{what:'The magnet wakes the unit from deep sleep (it reboots; the console reconnects).', setup:['Magnet to hand','Leave USB connected: the unit will reboot'], help:'Did not wake with the magnet. Check the reed switch and its wake pin.'},
+  cycle:{what:'A production-style sleep, wake, re-attach and publish.', setup:['Leave USB connected: the unit will reboot'], help:'Did not re-attach and publish. Check signal and the SIM, then run it once more.'}
+};
+const gxKey = n => GX_KEY[n] || (WZ.keys && WZ.keys[n]) || n;
 const STEPS = ['flashTest','runTest','flashProd','config','cloud','finish'];
-const newWZ = () => ({ step:'flashTest', done:{}, res:{}, cur:-1, verdict:'', running:false, pendingStart:false, ident:{}, rec:{}, cfgRes:[], cloud:{}, expectProd:'', t0:Date.now() });
+const newWZ = () => ({ step:'flashTest', done:{}, res:{}, val:{}, cur:-1, verdict:'', running:false, pendingStart:false, ident:{}, rec:{}, cfgRes:[], cloud:{}, expectProd:'', t0:Date.now(),
+  phase:'', act:'', stepT0:{}, setupOk:{}, markers:false, keys:{} });
 let WZ = newWZ();
 function wzGo(step){ WZ.step = step; renderWizard(); if (step === 'cloud') cloudStart(); }
 function wzDone(step, how='ok'){
@@ -2300,7 +2371,8 @@ function renderWizard(){
 function renderChecks(){
   const pill = r => r==='PASS' ? '<span class="chip good">Pass</span>' : r==='FAIL' ? '<span class="chip bad">Fail</span>' : r==='info' ? '<span class="chip">Info</span>' : r==='skip' ? '<span class="chip">Skipped</span>' : '<span class="chip faint">–</span>';
   $('#tChecks').innerHTML = GX.map((n,i) => `<li class="${WZ.cur===i&&WZ.running?'cur':''}"><span class="faint mono" style="width:22px">${i+1}</span><span class="nm">${esc(n)}</span>${pill(WZ.res[n])}</li>`).join('');
-  const v = $('#tVerdict'); v.textContent = WZ.verdict ? (WZ.verdict==='PASS' ? 'All pass' : WZ.verdict) : WZ.running ? `${Object.keys(WZ.res).length}/21` : '';
+  const v = $('#tVerdict'); v.textContent = WZ.verdict ? (WZ.verdict==='PASS' ? 'All pass' : WZ.verdict) : WZ.running ? `${Object.keys(WZ.res).length}/${GX.length}` : '';
+  renderStrip(); renderCard();
   v.className = 'verdict ' + (WZ.verdict==='PASS'?'good':WZ.verdict?'bad':'');
   $('#tAnyway').hidden = WZ.verdict !== 'FAIL';
 }
@@ -2315,7 +2387,7 @@ function renderIdent(){
   const I = WZ.ident, u = I.station && BY[I.station];
   $('#tIdent').innerHTML = kv([
     ['Station', I.station ? `<span class="mono">${esc(I.station)}</span> ${u ? `<span class="chip good">in fleet${u.label!==u.id?' as '+esc(u.label):''}</span>` : '<span class="chip">not in the sheet yet</span>'}` : '<span class="faint">waiting for the unit to identify itself</span>'],
-    ['Bring-up', WZ.verdict ? `${WZ.verdict==='PASS'?'<span class="chip good">All pass</span>':'<span class="chip bad">'+esc(WZ.verdict)+'</span>'} <span class="faint">${Object.values(WZ.res).filter(r=>r==='PASS').length}/21 passed</span>` : null],
+    ['Bring-up', WZ.verdict ? `${WZ.verdict==='PASS'?'<span class="chip good">All pass</span>':'<span class="chip bad">'+esc(WZ.verdict)+'</span>'} <span class="faint">${Object.values(WZ.res).filter(r=>r==='PASS').length}/${GX.length} passed</span>` : null],
     ['Firmware', I.prodFw ? esc(I.prodFw) : null], ['ICCID', I.iccid ? `<span class="mono">${esc(I.iccid)}</span>` : null],
     ['Sensor', I.sensor ? esc(I.sensor) : null], ['Signal', I.rsrp ? `RSRP ${esc(I.rsrp)} dBm${signalBars(+I.rsrp)}` : null], ['WiFi', I.wifi ? esc(I.wifi) : null]
   ]);
@@ -2342,15 +2414,117 @@ function extractIdent(line){
   if ((m = line.match(RX.testFw))) set('testFw', m[1] || m[2]);
   if (ch) renderWizard();
 }
-function setRes(name, r){ name = name.trim(); if (!GX.includes(name)) return; WZ.res[name] = r; WZ.cur = GX.indexOf(name); renderChecks(); }
+// The unit is about to offer the next test (run / skip / repeat previous / quit).
+function onNext(n, name){
+  const prevName = GX[WZ.cur], prevRes = prevName && WZ.res[prevName];
+  WZ.cur = n - 1; WZ.phase = 'next'; WZ.act = ''; WZ.nextName = name; WZ.curName = name;
+  WZ.lastFail = WZ.running && prevRes === 'FAIL' && WZ.cur === GX.indexOf(prevName) + 1 ? prevName : '';
+  const info = GX_INFO[gxKey(name)] || {}, needSetup = (info.setup || []).length && !WZ.setupOk[name];
+  if (!WZ.lastFail && !needSetup && $('#tAuto').checked) { hidePrompt(); renderChecks(); setTimeout(() => sendLine('', '[Enter] run ' + name).catch(()=>{}), 250); return; }
+  showPrompt({kind:'next', q:`Next: test ${n} of ${GX.length}, ${name}`});
+  renderChecks(); attention(true);
+}
+function renderStrip(){
+  const el = $('#tStrip'); if (!el) return;
+  if (!WZ.running && !WZ.verdict) { el.innerHTML = ''; return; }
+  const cls = n => { const r = WZ.res[n]; return r === 'PASS' ? 'pass' : r === 'FAIL' ? 'fail' : r === 'skip' ? 'skip' : r === 'info' ? 'info' : ''; };
+  const used = new Set();
+  const groups = GX_GROUP.map(([g, keys]) => [g, GX.filter(n => keys.includes(gxKey(n)))]).filter(([, ns]) => ns.length);
+  groups.forEach(([, ns]) => ns.forEach(n => used.add(n)));
+  const other = GX.filter(n => !used.has(n)); if (other.length) groups.push(['Other', other]);
+  el.innerHTML = groups.map(([g, ns]) => `<div class="grp" style="flex-grow:${ns.length}"><span class="gl">${esc(g)}</span><div class="segs">${ns.map(n =>
+    `<span class="seg ${cls(n)} ${GX.indexOf(n) === WZ.cur && !WZ.verdict ? 'cur' : ''}" title="${GX.indexOf(n)+1}. ${esc(n)}${WZ.res[n] ? ': ' + WZ.res[n] : ''}"></span>`).join('')}</div></div>`).join('');
+}
+function testLog(name){
+  const t0 = WZ.stepT0[name]; if (!t0) return '';
+  return SER.lines.filter(L => L.t >= t0 && L.kind === 'rx' && L.text.trim() && !/^@/.test(L.text)).slice(-14).map(L => L.text).join('\n');
+}
+function promptHome(){ const tp = $('#tPrompt'), conn = document.querySelector('section[data-view=bringup] .conn'); if (tp && conn && tp.parentElement?.id === 'tcAsk') { conn.after(tp); tp.style.position = ''; } }
+function renderCard(){
+  const el = $('#tCard'); if (!el) return;
+  promptHome();   // never wipe the shared prompt element along with the card
+  $('#tPre').hidden = WZ.running && !WZ.verdict; $('#tStart').hidden = WZ.running && !WZ.verdict; renderStrip();
+  if (!WZ.running && !WZ.verdict) { el.hidden = true; return; }
+  el.hidden = false;
+  const name = WZ.curName || GX[WZ.cur] || '', key = gxKey(name), info = GX_INFO[key] || {}, n = WZ.cur + 1, N = GX.length;
+  const head = (lbl, t) => `<div class="tc-n">${lbl}</div><div class="tc-t">${esc(t)}</div>${info.what ? `<div class="tc-what">${esc(info.what)}</div>` : ''}`;
+  let html = '', state = '';
+  if (WZ.verdict) {
+    const fails = GX.filter(x => WZ.res[x] === 'FAIL'), skips = GX.filter(x => WZ.res[x] === 'skip' || !WZ.res[x]), pass = GX.filter(x => WZ.res[x] === 'PASS');
+    state = fails.length ? 'bad' : skips.length ? 'wait' : 'good';
+    html = `<div class="tc-n">Bring-up finished</div><div class="tc-t">${fails.length ? `${fails.length} test${fails.length===1?'':'s'} failed` : skips.length ? 'Passed, with tests not run' : `All ${pass.length} tests passed`}</div>
+      ${fails.length ? `<div style="color:var(--bad);font-weight:600;margin:6px 0">Failed: ${fails.map(esc).join(', ')}</div>` : ''}
+      ${skips.length ? `<div style="color:var(--warn);font-weight:600;margin:6px 0">Not run / skipped: ${skips.map(esc).join(', ')}</div>` : ''}
+      <ul class="checks" style="margin-top:8px">${GX.map((x, i) => `<li><span class="faint mono" style="width:22px">${i+1}</span><span class="nm">${esc(x)}</span><span class="dt mono">${esc(WZ.val[x] || '')}</span>${WZ.res[x] === 'PASS' ? '<span class="chip good">Pass</span>' : WZ.res[x] === 'FAIL' ? '<span class="chip bad">Fail</span>' : WZ.res[x] === 'info' ? '<span class="chip">Info</span>' : '<span class="chip warn">Not run</span>'}</li>`).join('')}</ul>
+      <div class="faint small" style="margin-top:6px">${fails.length ? 'Fix and re-run the failed tests before flashing production (start the run again from the unit menu, or press Continue anyway).' : 'Next: flash production firmware (step 3).'}</div>`;
+  } else if (WZ.phase === 'next' && WZ.lastFail) {
+    const fi = GX_INFO[gxKey(WZ.lastFail)] || {}, lg = testLog(WZ.lastFail);
+    state = 'bad';
+    html = `<div class="tc-n">Test ${GX.indexOf(WZ.lastFail)+1} of ${N} · failed</div><div class="tc-t">${esc(WZ.lastFail)}</div>
+      ${WZ.val[WZ.lastFail] ? `<div class="tc-val">${esc(WZ.val[WZ.lastFail])}</div>` : ''}
+      ${fi.help ? `<div class="help"><b>What to check:</b> ${esc(fi.help)}</div>` : ''}
+      ${lg ? `<pre class="lg">${esc(lg)}</pre>` : ''}
+      <div class="tc-acts"><button class="btn pri" data-ans="p">Fix it, then run it again</button><button class="btn" data-ans="">Leave it failed, go on to ${esc(name)}</button><button class="btn" data-ans="q">Stop the run</button></div>`;
+  } else if (WZ.phase === 'next') {
+    const su = info.setup || [];
+    state = 'wait';
+    html = head(`Next · test ${n} of ${N}`, name) + (su.length ? `<div style="font-weight:600;margin-top:6px">Check before it runs:</div><ul class="setup">${su.map((x, i) =>
+        `<li><label><input type="checkbox" data-su="${i}" ${WZ.setupOk[name] ? 'checked' : ''}> ${esc(x)}</label></li>`).join('')}</ul>` : '')
+      + `<div class="tc-acts"><button class="btn pri" id="tcRun" data-ans="" ${su.length && !WZ.setupOk[name] ? 'disabled' : ''}>Run test ${n}</button><button class="btn" data-ans="s">Skip this test</button>${WZ.cur > 0 ? `<button class="btn" data-ans="p">Repeat the previous test</button>` : ''}<button class="btn" data-ans="q">Stop</button></div>`;
+  } else if (WZ.phase === 'act' && PROMPT.kind === 'enter') {
+    state = 'wait';
+    html = head(`Test ${n} of ${N}`, name) + `<div class="tc-do">${esc(WZ.act || PROMPT.q)}</div><div class="tc-acts"><button class="btn pri" data-ans="">Done, carry on</button></div>`;
+  } else if (PROMPT.kind === 'yn') {
+    state = 'wait';
+    html = head(`Test ${n} of ${N} · check`, name) + `<div class="tc-q">${esc(PROMPT.q)}</div><div class="tc-acts"><button class="btn pri" data-ans="y">Yes</button><button class="btn" data-ans="n">No</button></div>`;
+  } else if (PROMPT.kind === 'input') {
+    state = 'wait';
+    html = head(`Test ${n} of ${N} · the unit needs an answer`, name) + `<div id="tcAsk"></div>`;
+  } else if (WZ.phase === 'result' && WZ.res[name]) {
+    const r = WZ.res[name]; state = r === 'FAIL' ? 'bad' : r === 'PASS' ? 'good' : '';
+    html = head(`Test ${n} of ${N} · ${r === 'PASS' ? 'passed' : r === 'FAIL' ? 'failed' : 'done'}`, name) + (WZ.val[name] ? `<div class="tc-val">${esc(WZ.val[name])}</div>` : '');
+  } else {
+    html = head(`Test ${n} of ${N} · running`, name) + `<div><span class="spin"></span>Running${WZ.stepT0[name] ? ` · ${Math.round((Date.now() - WZ.stepT0[name]) / 1000)} s` : ''}… watch the unit and the log below.</div>`;
+  }
+  el.className = 'tcard ' + state; el.innerHTML = html;
+  el.querySelectorAll('[data-su]').forEach(c => c.onchange = () => { const all = [...el.querySelectorAll('[data-su]')].every(x => x.checked); WZ.setupOk[name] = all; const b = el.querySelector('#tcRun'); if (b) b.disabled = !all; });
+  // an input question (unit name / WiFi) is shown inside the card
+  if (PROMPT.kind === 'input' && $('#tcAsk')) { $('#tcAsk').appendChild($('#tPrompt')); $('#tPrompt').hidden = false; $('#tPrompt').style.position = 'static'; }
+}
+setInterval(() => { if (WZ.running && WZ.phase === 'running' && !PROMPT.kind && $('section[data-view=bringup]')?.classList.contains('on')) renderCard(); }, 1000);
+// Get the tester's attention when the unit is waiting for them: beep + flashing tab title.
+let ATT = {on:false, t:0, title:document.title};
+function attention(on){
+  if (on === ATT.on) return; ATT.on = on; clearInterval(ATT.t);
+  if (!on) { document.title = ATT.title; return; }
+  if ($('#tBeep')?.checked) { try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; g.gain.value = 0.08; o.connect(g); g.connect(a.destination); o.start(); setTimeout(() => { o.stop(); a.close(); }, 220); } catch(e){} }
+  let f = false; ATT.t = setInterval(() => { f = !f; document.title = f ? '● Unit waiting for you' : ATT.title; }, 900);
+}
+function setRes(name, r){ name = name.trim(); if (!GX.includes(name)) return; WZ.res[name] = r; WZ.cur = GX.indexOf(name); WZ.phase = 'result'; renderChecks(); attention(false); }
 function parseLine(line){
   let m;
+  // ---- bring-up 1.29.0+ tagged lines ----
+  if ((m = line.match(/^@TESTS (.+)$/))) {
+    const L = m[1].split(';').map(x => x.split('|')).filter(x => x.length === 2);
+    if (L.length) { GX = L.map(x => x[1].trim()); WZ.keys = Object.fromEntries(L.map(x => [x[1].trim(), x[0].trim()])); }
+    WZ.markers = true; WZ.running = true; WZ.res = {}; WZ.val = {}; WZ.verdict = ''; WZ.rec = {}; WZ.setupOk = {}; renderChecks(); return;
+  }
+  if ((m = line.match(/^@NEXT (\d+)\/(\d+) (\S+) (.+)$/))) { WZ.markers = true; return onNext(+m[1], m[4].trim()); }
+  if ((m = line.match(/^@STEP (\d+)\/(\d+) (\S+) (.+)$/))) { WZ.cur = +m[1]-1; WZ.curName = m[4].trim(); WZ.running = true; WZ.phase = 'running'; WZ.act = ''; WZ.stepT0[WZ.curName] = Date.now(); renderChecks(); return; }
+  if ((m = line.match(/^@ACT (.+)$/))) { WZ.act = m[1].trim(); WZ.phase = 'act'; renderCard(); return; }
+  if ((m = line.match(/^@ASK (\S+)\s*(.*)$/))) { WZ.ask = m[1]; WZ.askText = m[2]; return; }
+  if ((m = line.match(/^@RESULT (\S+) (PASS|FAIL|INFO)\s*(.*)$/))) {
+    const name = Object.keys(WZ.keys).find(n => WZ.keys[n] === m[1]) || GX[WZ.cur];
+    if (name) { WZ.val[name] = m[3].trim(); setRes(name, m[2] === 'INFO' ? 'info' : m[2]); }
+    return;
+  }
+  if (/^@DONE /.test(line)) return;
   // bring-up results
   if ((m = line.match(/^\s*\[(PASS|FAIL|info)\]\s+(.+?)\s*$/))) setRes(m[2], m[1]);
   else if ((m = line.match(/^==== Test \d+\/\d+ — (.+?): (PASS|FAIL|info)/))) setRes(m[1], m[2]);
   else if ((m = line.match(/^\s+Test\s+\d+\s+(PASS|FAIL|info)\s+(.+?)(?:\s+\(\d+ ms\))?\s*$/))) setRes(m[2], m[1]);
   else if ((m = line.match(/^\s+-- skipped Test \d+ \((.+)\) --/))) { if (GX.includes(m[1]) && !WZ.res[m[1]]) { WZ.res[m[1]] = 'skip'; renderChecks(); } }
-  else if ((m = line.match(/^\s+TEST (\d+) \/ \d+ :\s+(.+)$/))) { WZ.cur = +m[1]-1; WZ.running = true; renderChecks(); }
+  else if ((m = line.match(/^\s+TEST (\d+) \/ \d+ :\s+(.+)$/))) { if (!WZ.markers) { WZ.cur = +m[1]-1; WZ.curName = m[2].trim(); WZ.running = true; WZ.phase = 'running'; WZ.act = ''; WZ.stepT0[WZ.curName] = Date.now(); renderChecks(); } }
   if (/== BRING-UP TESTS/.test(line)) { if (!WZ.logT0 || Date.now() - WZ.logT0 > 120e3) WZ.logT0 = Date.now() - 1000; WZ.running = true; WZ.res = {}; WZ.verdict = ''; WZ.rec = {}; renderChecks(); }
   if ((m = line.match(/^\s+(\d+) run, all PASS\./))) finishTest('PASS');
   else if ((m = line.match(/^\s+(\d+) FAIL of (\d+) run/))) finishTest('FAIL');
@@ -2362,10 +2536,8 @@ function parseLine(line){
   if ((m = line.match(/^\s+RF signal\s+: (.+)$/))) WZ.rec.rf = m[1].trim();
   // prompts
   if ((m = line.match(/^>> NEXT: Test (\d+)\/\d+ — (.+)$/))){
-    WZ.cur = +m[1]-1; renderChecks();
-    if ($('#tAuto').checked) { hidePrompt(); setTimeout(() => sendLine('', '[Enter] run next test').catch(()=>{}), 250); }
-    else showPrompt({kind:'next', q:`Next: test ${m[1]} of 21, ${m[2]}`});
-  } else if ((m = line.match(/^>> (.+?) — press Enter\s*$/))) showPrompt({kind:'enter', q:m[1]});
+    if (!WZ.markers) onNext(+m[1], m[2].trim());
+  } else if ((m = line.match(/^>> (.+?) — press Enter\s*$/))) { if (!WZ.markers) { WZ.act = m[1]; WZ.phase = 'act'; } showPrompt({kind:'enter', q:m[1]}); }
   else if (/Pick a start point/.test(line)) {
     WZ.menuAt = Date.now();
     if (!WZ.done.flashTest && WZ.step === 'flashTest') wzDone('flashTest', 'ok');
@@ -2380,6 +2552,11 @@ function partialPrompt(p){
     if (nm) { if (!$('#rLabel').value) $('#rLabel').value = nm; return sendLine(nm, nm + ' (unit name)').catch(()=>{}); }
     return showPrompt({kind:'input', q:'Unit name (Enter keeps the current one)'});
   }
+  if (/>> WiFi SSID[^\n]*:\s*$/.test(p) && WZ.running) {          // answer from the "Before you start" form
+    const ss = ($('#tSsid')?.value || '').trim();
+    if (ss && !WZ.wifiSent) { WZ.wifiSent = true; WZ.pwPending = true; return sendLine(ss, ss + ' (from the form)').catch(()=>{}); }
+  }
+  if (/>> WiFi password[^\n]*:\s*$/.test(p) && WZ.pwPending) { WZ.pwPending = false; return sendLine($('#tPw')?.value || '', '•••••••• (from the form)').catch(()=>{}); }
   if ((m = p.match(/>> (.+?) \(y\/n\):\s*$/))) return showPrompt({kind:'yn', q:m[1]});
   if (/^\s*>\s*$/.test(p) && PROMPT.kind === 'next') return;
   if (/(:|>|\?)\s*$/.test(p.trim()) && p.trim().length < 140 && !PROMPT.kind) showPrompt({kind:'input', q:p.trim()});
@@ -2387,6 +2564,9 @@ function partialPrompt(p){
 let PROMPT = {}, PROMPT_Q = '';
 function showPrompt(P){
   PROMPT = P; const el = $('#tPrompt'); el.hidden = false;
+  if (WZ.running && P.kind !== 'menu') attention(true);
+  // during the guided run, yes/no, "do this" and run/skip questions are shown in the test card instead
+  if (WZ.running && (P.kind === 'yn' || P.kind === 'enter' || P.kind === 'next')) { el.hidden = true; el.innerHTML = ''; renderCard(); return; }
   const btn = (v,l,c='') => `<button class="btn ${c}" data-ans="${esc(v)}">${esc(l)}</button>`;
   const acts = { yn: btn('y','Yes','pri') + btn('n','No'), enter: btn('','Continue','pri'), next: btn('','Run it','pri') + btn('s','Skip') + btn('p','Repeat previous') + btn('q','Stop'),
     menu: btn('1','Start all tests','pri') + btn('','Dismiss','x'), input: `<input type="text" id="pIn" class="mono" style="flex:1;min-width:160px">` + btn('__in','Send','pri') }[P.kind] || '';
@@ -2402,8 +2582,11 @@ function showPrompt(P){
   el.querySelectorAll('[data-net]').forEach(b => b.onclick = () => { const n = nets[+b.dataset.net]; if (n) { const i = $('#pIn'); if (i) i.value = n.ssid; answerPrompt('__in'); if (n.open) toast('Open network: press Send with the password box empty', 6000); } });
   if ($('#pIn')) $('#pIn').onkeydown = e => { if (e.key === 'Enter') el.querySelector('[data-ans="__in"]').click(); };
   if (document.visibilityState !== 'visible' || !$('section[data-view=bringup]').classList.contains('on')) toast('The unit is waiting for an answer (Bring-up tab)', 5000);
+  if (WZ.running && P.kind === 'input') renderCard();
 }
-function hidePrompt(){ PROMPT = {}; $('#tPrompt').hidden = true; $('#tPrompt').innerHTML = ''; }
+function hidePrompt(){ PROMPT = {}; const el = $('#tPrompt'); el.hidden = true; el.innerHTML = ''; el.style.position = '';
+  promptHome();
+  attention(false); if (WZ.running) renderCard(); }
 async function answerPrompt(v){
   if (v === '__in') v = ($('#pIn')?.value ?? '');   // read the typed answer BEFORE the prompt bar is cleared
   const kind = PROMPT.kind; PROMPT_Q = PROMPT.q; hidePrompt();
@@ -2412,13 +2595,16 @@ async function answerPrompt(v){
   try { await sendLine(v, /pass|pw\b|psk|key/i.test(PROMPT_Q || '') && v ? '••••••••' : undefined); } catch(e){ toast(e.message); }
 }
 async function startTests(){
+  if (!$('#tPreBatt').checked) { toast('Tick "Running on battery, with a data-only USB cable" first: the power tests are meaningless on USB power', 7000); $('#tPreBatt').focus(); return; }
+  WZ.wifiSent = false; WZ.pwPending = false; WZ.setupOk = {}; WZ.val = {}; WZ.phase = ''; WZ.ident.tester = ($('#tTester')?.value || '').trim();
   WZ.logT0 = Date.now();
   WZ.res = {}; WZ.verdict = ''; WZ.rec = {}; WZ.running = true; WZ.cur = -1; renderChecks(); hidePrompt();
   if (WZ.menuAt && Date.now() - WZ.menuAt < 10*60e3) { await sendLine('1', '1 (start all tests)'); }
   else { WZ.pendingStart = true; termSys('resetting the unit to reach the test menu'); await serReset(); }
 }
 function finishTest(v){
-  WZ.running = false; WZ.verdict = v; hidePrompt(); renderChecks();
+  if (!WZ.running && WZ.verdict) return;
+  WZ.running = false; WZ.verdict = v; hidePrompt(); renderChecks(); attention(false);
   termSys(`bring-up finished: ${v === 'PASS' ? 'all pass' : 'FAILED. See the red rows'}`);
   if (SOURCE === 'live' && WZ.ident.station)
     saveBringup('test run').then(() => termSys(`result saved to the Bring-up Log (${WZ.ident.station})`))
@@ -2544,7 +2730,7 @@ function bringupRecord(stage){
   const res = {}; GX.forEach(n => res[n] = WZ.res[n] || 'not run');
   const I = Object.assign({}, WZ.ident, { batt: WZ.rec.batt, chg: WZ.rec.chg, warmup: WZ.rec.warmup });
   const C = WZ.cloud;
-  return { when: new Date().toISOString(), stage, tester: cfg.tester, label: $('#rLabel').value.trim(), deploy: $('#rDeploy').value,
+  return { when: new Date().toISOString(), stage, tester: ($('#tTester')?.value || '').trim() || cfg.tester, label: $('#rLabel').value.trim(), deploy: $('#rDeploy').value,
     verdict: WZ.verdict || 'not run', ident: I, results: res, record: WZ.rec, config: WZ.cfg || {},
     cloud: 'sheet' in C ? ['sheet','fw','fresh','iccid','signal'].map(k => k + ':' + (C[k] ? 'ok' : 'no')).join(' ') : 'not checked',
     passed: Object.values(WZ.res).filter(r=>r==='PASS').length, failed: Object.values(WZ.res).filter(r=>r==='FAIL').length,
@@ -2686,6 +2872,7 @@ document.addEventListener('click', e => {
   if (t.classList.contains('step-h')) return wzGo(t.parentElement.dataset.step);
 });
 $('#tStart').onclick = startTests;
+if ($('#tTester') && !$('#tTester').value) $('#tTester').value = cfg.tester || '';
 $('#tAnyway').onclick = () => { WZ.step = 'flashProd'; renderWizard(); };
 $('#cfSend').onclick = sendConfig;
 $('#clStatus').onclick = async () => { const ok = await usbCmd('status'); toast(ok ? 'Asked the unit to report' : 'No reply from the unit over USB'); };
