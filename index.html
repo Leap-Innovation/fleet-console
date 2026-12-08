@@ -514,7 +514,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-08 13:00';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-08 13:30';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -2145,7 +2145,7 @@ function waitForLine(re, ms){ return new Promise(res => { const w = { re, res, t
 function addLine(text, kind){
   const L = {t: Date.now(), text, kind}; SER.lines.push(L); if (SER.lines.length > MAX_LINES) SER.lines.splice(0, SER.lines.length - MAX_LINES);
   if (kind === 'rx'){
-    extractIdent(text); parseLine(text); if (SCAN_HOOK) SCAN_HOOK(text);
+    extractIdent(text); parseLine(text); scanCollect(text);
     for (const w of [...WAITERS]) { const m = text.match(w.re); if (m){ clearTimeout(w.t); WAITERS.splice(WAITERS.indexOf(w),1); w.res(m); } }
   }
   termAppend(L);
@@ -2389,16 +2389,25 @@ function showPrompt(P){
   PROMPT = P; const el = $('#tPrompt'); el.hidden = false;
   const btn = (v,l,c='') => `<button class="btn ${c}" data-ans="${esc(v)}">${esc(l)}</button>`;
   const acts = { yn: btn('y','Yes','pri') + btn('n','No'), enter: btn('','Continue','pri'), next: btn('','Run it','pri') + btn('s','Skip') + btn('p','Repeat previous') + btn('q','Stop'),
-    menu: btn('1','Start all 21 tests','pri') + btn('','Dismiss','x'), input: `<input type="text" id="pIn" class="mono" style="flex:1;min-width:160px">` + btn('__in','Send','pri') }[P.kind] || '';
-  el.innerHTML = `<div class="row"><span class="dot warn"></span><b style="flex:1;min-width:200px">${P.kind==='input'?'The unit is waiting for input:':'The unit asks:'} <span style="font-weight:400">${esc(P.q)}</span></b>${acts}</div>`;
+    menu: btn('1','Start all tests','pri') + btn('','Dismiss','x'), input: `<input type="text" id="pIn" class="mono" style="flex:1;min-width:160px">` + btn('__in','Send','pri') }[P.kind] || '';
+  const isSsid = P.kind === 'input' && /\bSSID\b/i.test(P.q) && !/password/i.test(P.q);
+  const nets = isSsid && LASTSCAN && Date.now() - LASTSCAN.t < 5*60e3 ? LASTSCAN.nets : [];
+  const keep = isSsid && /Enter keeps '([^']*)'/.exec(P.q), skip = isSsid && /Enter to skip/i.test(P.q);
+  const netHtml = !isSsid ? '' : nets.length
+    ? `<div class="faint small" style="margin:8px 0 4px">Networks the unit can see (2.4 GHz only). Tap one to send its exact name:</div><div class="scanlist" style="margin-top:0">${nets.map((n, i) =>
+        `<button type="button" class="scanrow" data-net="${i}">${netBars(n.rssi)}<span class="mono" style="flex:1;text-align:left">${esc(n.ssid)}</span><span class="faint small">${n.rssi} dBm${n.open ? ' · open' : ''}${n.rssi < -80 ? ' · weak' : ''}</span></button>`).join('')}</div>`
+      + `<div class="row" style="margin-top:6px;gap:6px">${keep ? btn('', `Keep '${keep[1]}'`) : ''}${skip ? btn('', 'Skip (cellular only)') : ''}<span class="faint small">or type a name in the box above</span></div>`
+    : `<div class="faint small" style="margin-top:6px">${LASTSCAN ? 'The unit saw no 2.4 GHz networks.' : 'No network list (bring-up test 1.28.0+ scans first). Type the exact name.'}${keep ? ` Enter keeps '${esc(keep[1])}'.` : ''}${skip ? ' Enter on its own skips WiFi.' : ''}</div>`;
+  el.innerHTML = `<div class="row"><span class="dot warn"></span><b style="flex:1;min-width:200px">${P.kind==='input'?'The unit is waiting for input:':'The unit asks:'} <span style="font-weight:400">${esc(P.q)}</span></b>${acts}</div>${netHtml}`;
+  el.querySelectorAll('[data-net]').forEach(b => b.onclick = () => { const n = nets[+b.dataset.net]; if (n) { const i = $('#pIn'); if (i) i.value = n.ssid; answerPrompt('__in'); if (n.open) toast('Open network: press Send with the password box empty', 6000); } });
   if ($('#pIn')) $('#pIn').onkeydown = e => { if (e.key === 'Enter') el.querySelector('[data-ans="__in"]').click(); };
   if (document.visibilityState !== 'visible' || !$('section[data-view=bringup]').classList.contains('on')) toast('The unit is waiting for an answer (Bring-up tab)', 5000);
 }
 function hidePrompt(){ PROMPT = {}; $('#tPrompt').hidden = true; $('#tPrompt').innerHTML = ''; }
 async function answerPrompt(v){
+  if (v === '__in') v = ($('#pIn')?.value ?? '');   // read the typed answer BEFORE the prompt bar is cleared
   const kind = PROMPT.kind; PROMPT_Q = PROMPT.q; hidePrompt();
   if (v === 'x') return;
-  if (v === '__in') v = ($('#pIn')?.value ?? '');
   if (kind === 'menu' && v === '1') { WZ.logT0 = Date.now(); WZ.res = {}; WZ.verdict = ''; WZ.running = true; renderChecks(); }
   try { await sendLine(v, /pass|pw\b|psk|key/i.test(PROMPT_Q || '') && v ? '••••••••' : undefined); } catch(e){ toast(e.message); }
 }
@@ -2424,25 +2433,33 @@ async function cfScan(){
   const btn = $('#cfScan'), box = $('#cfScanList');
   if (!SER.open) return toast('Connect the unit over USB first');
   btn.disabled = true; btn.textContent = 'Scanning…'; box.hidden = false; box.innerHTML = '<div class="faint small">Asking the unit to scan (a few seconds)…</div>';
-  const nets = [], onLine = text => { const m = text.match(/\[WiFi\]\s+net\|(-?\d+)\|(\d+)\|(open|secured)\|(.*)$/); if (m) nets.push({rssi:+m[1], ch:+m[2], open:m[3]==='open', ssid:m[4]}); };
-  SCAN_HOOK = onLine;
+  LASTSCAN = null; let nets = [];
   try {
     const unknown = waitForLine(/\[CMD\]\s+Unknown command: '(?:\d+:)?wifiscan'/, 8000);
     const done = waitForLine(/\[WiFi\]\s+Scan done/, 20000);
     await sendLine('wifiscan');
     const r = await Promise.race([done.then(m => m ? 'done' : 'timeout'), unknown.then(m => m ? 'unknown' : new Promise(() => {}))]);
+    nets = LASTSCAN?.nets || [];
     if (r === 'unknown') { box.innerHTML = '<div class="faint small">This firmware can\'t scan. It needs V7.6.1 or newer (flash the latest in step 3). Type the exact name instead.</div>'; return; }
     if (r === 'timeout' && !nets.length) { box.innerHTML = '<div class="faint small">No answer. Is the unit running production firmware in day mode, with USB attached? Wait for <span class="mono">day-mode command line ready</span>, then try again.</div>'; return; }
     if (!nets.length) { box.innerHTML = '<div class="faint small">The unit sees no WiFi networks here. It only sees 2.4 GHz networks.</div>'; return; }
-    const bars = r => { const n = r >= -60 ? 4 : r >= -70 ? 3 : r >= -80 ? 2 : 1, cl = n >= 3 ? 'good' : n === 2 ? 'warn' : 'bad'; return `<span class="bars ${cl}">${[5,8,11,14].map((h,i) => `<i class="${i<n?'on':''}" style="height:${h}px"></i>`).join('')}</span>`; };
+    const bars = netBars;
     box.innerHTML = `<div class="faint small" style="margin-bottom:4px">${nets.length} network${nets.length===1?'':'s'} the unit can see (2.4 GHz only). Tap one:</div>` + nets.map((n, i) =>
       `<button type="button" class="scanrow" data-i="${i}">${bars(n.rssi)}<span class="mono" style="flex:1;text-align:left">${esc(n.ssid)}</span><span class="faint small">${n.rssi} dBm${n.open ? ' · open' : ''}${n.rssi < -80 ? ' · weak' : ''}</span></button>`).join('');
     box.querySelectorAll('.scanrow').forEach(b => b.onclick = () => { const n = nets[+b.dataset.i]; $('#cfSsid').value = n.ssid; box.querySelectorAll('.scanrow').forEach(x => x.classList.toggle('on', x === b));
       if (n.open) { $('#cfPw').value = ''; toast('Open network: no password needed'); } else $('#cfPw').focus(); });
   } catch(e){ box.innerHTML = `<div class="faint small">Scan failed: ${esc(e.message)}</div>`; }
-  finally { SCAN_HOOK = null; btn.disabled = false; btn.textContent = 'Scan'; }
+  finally { btn.disabled = false; btn.textContent = 'Scan'; }
 }
-var SCAN_HOOK = null;
+// The last WiFi scan the unit printed: production "wifiscan" (V7.6.1+) or the bring-up test's WiFi step (1.28.0+).
+var LASTSCAN = null;
+const NET_RE = /\[WiFi\]\s+net\|(-?\d+)\|(\d+)\|(open|secured)\|(.*?)(?:\s{3}\(\d+\))?\s*$/;
+function scanCollect(text){
+  if (/\[WiFi\]\s+Scan: \d+ networks/.test(text)) { LASTSCAN = {t: Date.now(), nets: [], done: false}; return; }
+  const m = text.match(NET_RE); if (m && LASTSCAN) { LASTSCAN.nets.push({rssi:+m[1], ch:+m[2], open:m[3]==='open', ssid:m[4]}); return; }
+  if (/\[WiFi\]\s+Scan done/.test(text) && LASTSCAN) LASTSCAN.done = true;
+}
+function netBars(r){ const n = r >= -60 ? 4 : r >= -70 ? 3 : r >= -80 ? 2 : 1, cl = n >= 3 ? 'good' : n === 2 ? 'warn' : 'bad'; return `<span class="bars ${cl}">${[5,8,11,14].map((h,i) => `<i class="${i<n?'on':''}" style="height:${h}px"></i>`).join('')}</span>`; }
 $('#cfScan').onclick = cfScan;
 function renderCfgRes(){ $('#cfResults').innerHTML = WZ.cfgRes.map(r => {
   const w = r.wifi, wl = !w ? '' : w === 'testing' ? '<li><span class="nm">↳ Testing the WiFi (join + internet)…</span><span class="chip">Testing</span></li>'
