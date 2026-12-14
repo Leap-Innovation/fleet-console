@@ -551,7 +551,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-15 08:15';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-15 12:15';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -861,7 +861,7 @@ async function setCfg(id, set, push){
   const j = await postJSON({cmd:'dash_setcfg', station:id}, {set, push});
   const u = BY[id], col = {pwId:'PredictWind ID',lat:'Lat',lon:'Lon',chem:'Chem',force:'Force',psm:'PSM',day:'Day (s)',night:'Night (s)',host:'Host',port:'Port',user:'User',apn:'APN',tw:'T-Wind',ts:'T-Stat',tc:'T-Cmd',dirOffset:'Dir Offset (°)'};
   if (u) Object.entries(set).forEach(([k,v]) => { if (col[k]) u.s[col[k]] = String(v); });
-  CMDLOG.unshift({t:Date.now(), station:id, c:'settings: ' + Object.keys(set).map(k => k === 'pass' ? 'pass=••••' : k + '=' + set[k]).join(' '), ok:true, msg: j.pushed ? 'saved in the sheet + sent (' + j.pushed + ')' : 'saved in the sheet'});
+  CMDLOG.unshift({t:Date.now(), station:id, c: Object.keys(set).length ? 'settings: ' + Object.keys(set).map(k => k === 'pass' ? 'pass=••••' : k + '=' + set[k]).join(' ') : 'resend data destination', ok:true, msg: j.pushed ? 'saved in the sheet + sent (' + j.pushed + ')' : 'saved in the sheet'});
   CMDLOG = CMDLOG.slice(0, 100); store.set(LOG_KEY, CMDLOG); renderCmdLog();
   return j;
 }
@@ -1278,6 +1278,9 @@ const ACT = {
     const row = f => { const r = repV(f), c = f[4] === 'password' ? '' : cur(f);
       const diff = r !== '' && f[4] !== 'chem' && f[4] !== 'force' && f[4] !== 'psm' && c !== '' && String(r) !== String(c) && !(f[4]==='number' && Math.abs(+r - +c) < 1e-4);
       return `<label class="field sfrow"><span class="sflab">${esc(f[1])}${diff ? ' <span class="chip warn">not applied yet</span>' : ''}</span>${input(f)}<span class="faint small">${[r !== '' ? 'Unit reports ' + esc(r) : '', f[6] ? esc(f[6]) : ''].filter(Boolean).join(' · ') || '&nbsp;'}</span></label>`; };
+    // Resend: is any destination field the unit reports different from the sheet? (password not reported)
+    const epDiff = ep.some(f => { if (f[4] === 'password' || !f[3]) return false; const r = repV(f), c = cur(f);
+      return r !== '' && c !== '' && (f[4] === 'number' ? Math.abs(+r - +c) > 1e-4 : String(r).toLowerCase() !== String(c).toLowerCase()); });
     const sync = (S.Sync ? `<div class="faint small">Sheet sync: ${esc(S.Sync)}</div>` : '') +
       ((PEND[u.id] || []).length ? `<div class="banner" style="margin-top:8px"><b>${PEND[u.id].length} command${PEND[u.id].length===1?'':'s'} still waiting for this unit:</b> ${PEND[u.id].map(q => cmdHtml(q.Command)).join(' · ')}</div>` : '');
     const res = await modal(`<h2>Settings · ${esc(u.label)}</h2>
@@ -1288,17 +1291,31 @@ const ACT = {
           <label class="field sfrow"><span class="sflab">PredictWind tracking ID</span><input type="text" id="sf_pwid" value="${esc(u.pwId)}" maxlength="40" placeholder="blank = not linked" autocapitalize="off" autocorrect="off" spellcheck="false"><span class="faint small">${u.pwId ? 'Readings are forwarded to PredictWind. Clear it to stop.' : `The ID registered for this unit in PredictWind. Suggested: <span class="mono">${esc(pwSuggest(u))}</span> <button type="button" class="btn sm" data-pwuse="${esc(pwSuggest(u))}">Use</button> or press <b>Link to PredictWind</b> on the Unit page for the details to copy.`}</span></label></div>
         <h3 style="margin:6px 0 0">Location, power and schedule</h3>
         <div class="grid g2" style="gap:8px 14px">${fields.map(row).join('')}</div>
-        <details id="sfEp" style="margin-top:6px"><summary style="cursor:pointer"><b>Data destination: APN, broker and Adafruit IO key</b> <span class="faint">${esc(F['Broker host'] || S['rep Host'] || '')}</span></summary>
+        <details id="sfEp" style="margin-top:6px" ${epDiff ? 'open' : ''}><summary style="cursor:pointer"><b>Data destination: APN, broker and Adafruit IO key</b> <span class="faint">${esc(F['Broker host'] || S['rep Host'] || '')}</span>${epDiff ? ' <span class="chip warn">unit not using the sheet\'s destination</span>' : ''}</summary>
           <div class="banner" style="margin:8px 0">Changing these can cut the unit off. The unit tries the new destination and goes back to its last working one by itself after 5 failed sends. The key travels in plain text on the command feed.</div>
           <div class="grid g2" style="gap:8px 14px">${ep.map(row).join('')}</div>
-          <label class="inline" style="margin-top:6px"><input type="checkbox" id="sfPushEp"> Send the new destination to the unit now</label>
-          <div class="faint small">Unticked: saved in the sheet only (use Push Endpoint there later).</div>
+          <label class="inline" style="margin-top:6px"><input type="checkbox" id="sfPushEp" ${epDiff ? 'checked' : ''}> Send the destination to the unit when I save</label>
+          <div class="faint small">Unticked: saved in the sheet only. Sending goes through the command queue (GS91+): it shows in Command activity and counts as done when the unit confirms it.</div>
+          <div style="margin-top:8px"><button type="button" class="btn sm" id="sfResendEp">Resend the destination as saved in the sheet</button>
+            <span class="faint small" id="sfResendMsg">${epDiff ? 'The unit reports a different destination from the sheet - use this to send the sheet\'s one again without editing anything.' : 'Sends the sheet\'s current destination again, without editing anything.'}</span></div>
         </details>
         <div id="sfErr" class="faint"></div>
       </div>
       <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-ok>Save</button></div>`,
       { onOpen: m => {
         m.querySelectorAll('[data-pwuse]').forEach(b => b.onclick = () => { const i = m.querySelector('#sf_pwid'); i.value = b.dataset.pwuse; i.focus(); });
+        // Resend the sheet's destination with no edits (two clicks - no second dialog, the modal is shared).
+        const rb = m.querySelector('#sfResendEp'), rm = m.querySelector('#sfResendMsg');
+        if (rb) rb.onclick = async () => {
+          if (!rb.dataset.armed) { rb.dataset.armed = '1'; rb.textContent = 'Click again to send it'; rb.classList.add('danger');
+            rm.textContent = 'If the sheet\'s destination is wrong the unit can\'t send until it falls back by itself after 5 failed sends.'; return; }
+          rb.disabled = true; rb.textContent = 'Sending…';
+          try { const j = await setCfg(u.id, {}, 'endpoint');
+            rb.textContent = 'Queued'; rm.textContent = `Destination ${j.pushed || 'queued'}. Watch Command activity: it counts as done when ${u.label} confirms it.`;
+            loadData(true);
+          } catch(e) { rb.disabled = false; delete rb.dataset.armed; rb.classList.remove('danger'); rb.textContent = 'Resend the destination as saved in the sheet';
+            rm.innerHTML = `<span style="color:var(--bad)">Not sent: ${esc(e.message.replace(/^not sent: /,''))}${/unknown cmd/.test(e.message) ? ' (update Apps Script)' : ''}</span>`; }
+        };
         m.__collect = () => {
           const set = {}, all = [...fields, ...ep];
           for (const f of all) { const el = m.querySelector('#sf_' + f[0]); if (!el) continue; const v = el.value.trim();
@@ -1328,7 +1345,7 @@ const ACT = {
     const push = epKeys.length && res.pushEp ? 'endpoint' : stKeys.length ? 'settings' : '';
     try {
       const j = await setCfg(u.id, res.set, push);
-      const later = push === 'endpoint' && stKeys.length ? ' The other settings follow within about 10 minutes (one command at a time on the shared feed).' : '';
+      const later = push === 'endpoint' && stKeys.length ? ' The other settings follow within about 10 minutes.' : '';
       if (res.set.pwId !== undefined) u.pwId = res.set.pwId;
       toast(`Saved: ${j.wrote.map(k => k === 'pwId' ? (res.set.pwId ? 'PredictWind ID (forwarding starts with the next reading)' : 'PredictWind link removed') : k).join(', ')}.${j.pushed ? ` Sent to the unit (${j.pushed}); it applies at its next check-in.` : epKeys.length && !res.pushEp ? ' Destination saved in the sheet only.' : ''}${later}`, 8000);
       if (res.set.dirOffset !== undefined && res.set.dirOffset !== '') await sendMany([u.id], 'diroffset=' + Math.round(+res.set.dirOffset), 'Dir offset');
@@ -1480,6 +1497,7 @@ function cmdShort(c){
   c = String(c || '');
   const m = /^(wifiupdate|wifiget)=.*\/download\/(V\d+\.\d+\.\d+)\//.exec(c);
   if (m) return (m[1] === 'wifiget' ? 'Firmware update (WiFi details included) → ' : 'Firmware update → ') + m[2];
+  if (c === 'bxcfg=SHEET') return 'Data destination (APN, broker, key) from the sheet';   // GS91
   return c.length > 60 ? c.slice(0, 60) + '…' : c;
 }
 function cmdHtml(c){ return `<span class="mono" title="${esc(c)}">${esc(cmdShort(c))}</span>`; }
