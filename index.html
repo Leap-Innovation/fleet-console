@@ -546,12 +546,12 @@ const DEFAULT_CHECKS = [
 ].join('\n');
 const DEFAULTS = {
   endpoint:'https://script.google.com/macros/s/AKfycbxcySVyh-qi_RS4al9aeRdJeT2cls1fgG8pth3qNMKxij1vaMCwVRwQz6l9is5bHV9R/exec', token:'', refreshMin:2, route:'script', aioUser:'Leap_Innovation', cmdFeed:'burns-rock-cmd', aioKey:'',
-  latestFw:'V7.0.1', wifiOtaMinFw:'V6.0.10', iccidMinFw:'V7.1.0', wifiTestMinFw:'V7.2.0', nameMinFw:'V7.3.0', nightUpdMinFw:'V7.4.0', celldiagMinFw:'V7.5.0', rescueMinFw:'V7.5.1', autoLatest:true,
+  latestFw:'V7.0.1', wifiOtaMinFw:'V6.0.10', iccidMinFw:'V7.1.0', wifiTestMinFw:'V7.2.0', nameMinFw:'V7.3.0', nightUpdMinFw:'V7.4.0', celldiagMinFw:'V7.5.0', nbiotDiagMinFw:'V7.6.6', rescueMinFw:'V7.5.1', autoLatest:true,
   otaPattern:'https://github.com/Leap-Innovation/predictwind-firmware-releases/releases/download/{v}/PredictWInd_Weatherstation_Pro_{v}.pws',
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-15 07:20';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-15 08:15';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -919,7 +919,7 @@ function renderPending(id){
   const el = $('#uActNote'); if (!el) return;
   const p = PEND[id] || [];
   const base = (SOURCE==='live' || cfg.route==='aio') ? 'Commands are queued and go out one at a time; each is confirmed by the unit on its next wake.' : 'Not connected. Connect in Admin to send commands.';
-  el.innerHTML = (p.length ? `<b>${p.length} command${p.length===1?'':'s'} pending:</b> ` + p.map(q => `<span class="mono">${esc(q.Command)}</span> (${esc(q.State)})`).join(' · ') + '<br>' : '') + esc(base);
+  el.innerHTML = (p.length ? `<b>${p.length} command${p.length===1?'':'s'} pending:</b> ` + p.map(q => `${cmdHtml(q.Command)} (${esc(q.State)})`).join(' · ') + '<br>' : '') + esc(base);
 }
 const RISKY = { restart:'Reboots the unit. It will be offline for about a minute.', 'store=1':'Parks the unit in STORAGE: radio-dark until sun or a magnet wakes it. You cannot reach it remotely until then.', 'otarevert=1':'Rolls the unit back to its previous firmware and reboots it.' };
 // NB: the command travels as &command= - Apps Script reserves the parameter names 'c' and 'sid'.
@@ -1149,14 +1149,36 @@ const ACT = {
         <div class="muted" style="margin-top:10px">Use <b>Band scan</b> for a basic survey (cellular wakes only), or update the unit first.</div><div class="acts"><button class="btn pri" data-close>OK</button></div>`);
       return;
     }
-    const r = await confirmAction({ title: ok.length === 1 ? `Run a cellular diagnostic on ${ok[0].label}?` : `Run a cellular diagnostic on ${ok.length} units?`, ok: 'Run it',
-      body: `<div>The unit switches its modem on (even if it's on WiFi), searches all LTE-M bands (up to 5 minutes from firmware V7.6.4, 90 seconds before that; it stops as soon as the network answers), and reports back:</div>
-        <ul style="margin:8px 0 0 18px;padding:0"><li>whether the SIM is ready</li><li>whether the network accepts it, or <b>refuses</b> it (a roaming / SIM profile problem rather than coverage)</li><li>which cells and bands it can see, with signal strength</li></ul>
-        <div class="muted" style="margin-top:8px">It runs when the unit next picks up commands and costs a little battery (a few minutes of modem time at most). The result appears in the Cellular diagnostic card on the Unit page.</div>` });
+    // V7.6.6: choose the radio mode to test (LTE-M as before, or NB-IoT) and an optional probe-only APN.
+    const nbOk = ok.filter(u => cmpVer(u.fw, cfg.nbiotDiagMinFw) >= 0);
+    const r = await modal(`<h2>${esc(ok.length === 1 ? `Run a cellular diagnostic on ${ok[0].label}?` : `Run a cellular diagnostic on ${ok.length} units?`)}</h2>
+      <div>The unit switches its modem on (even if it's on WiFi), searches every band (up to 5 minutes from firmware V7.6.4, 90 seconds before that; it stops as soon as the network answers), and reports back:</div>
+      <ul style="margin:8px 0 0 18px;padding:0"><li>whether the SIM is ready</li><li>whether the network accepts it, or <b>refuses</b> it (a roaming / SIM profile problem rather than coverage)</li><li>which cells and bands it can see, with signal strength and network</li></ul>
+      <label class="field" style="margin-top:12px"><span>Radio mode to test</span>
+        <select id="cdRat"><option value="ltem">LTE-M (what the unit normally uses)</option><option value="nbiot" ${nbOk.length ? '' : 'disabled'}>NB-IoT (test only, then back to LTE-M)${nbOk.length ? '' : ' - needs ' + esc(cfg.nbiotDiagMinFw) + '+'}</option></select></label>
+      <label class="field" style="margin-top:8px"><span>APN for this test only <span class="faint">(optional - blank uses the unit's own APN; needs ${esc(cfg.nbiotDiagMinFw)}+)</span></span>
+        <input type="text" id="cdApn" placeholder="e.g. internet.swir" ${nbOk.length ? '' : 'disabled'}></label>
+      <div class="muted small" id="cdNote" style="margin-top:6px"></div>
+      <div class="muted" style="margin-top:8px">It runs when the unit next picks up commands and costs a little battery (a few minutes of modem time at most). An NB-IoT test only runs while the unit is on WiFi. The result appears in the Cellular diagnostic card on the Unit page.</div>
+      <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-ok>Run it</button></div>`,
+      { onOpen: m => {
+          const sel = m.querySelector('#cdRat'), apn = m.querySelector('#cdApn'), note = m.querySelector('#cdNote');
+          const upd = () => { const skip = ok.length - nbOk.length;
+            note.textContent = sel.value === 'nbiot' && skip ? `${skip} of these units run firmware older than ${cfg.nbiotDiagMinFw} and will be skipped.` : ''; };
+          sel.onchange = upd; upd();
+          m.__collect = () => { const a = apn.value.trim();
+            if (a && !/^[A-Za-z0-9._-]{1,62}$/.test(a)) { note.textContent = 'APN: letters, digits, dots, dashes and underscores only.'; return KEEP_OPEN; }
+            return { rat: sel.value, apn: a }; };
+        } });
     if (!r) return;
     if (ok.length < list.length) toast(`${list.length - ok.length} unit${list.length - ok.length === 1 ? '' : 's'} skipped: firmware older than ${cfg.celldiagMinFw}`, 5000);
-    const n = await sendMany(ok.map(u => u.id), 'celldiag', 'Cellular diagnostic');
-    if (n) { ok.forEach(u => CDIAG_WAIT[u.id] = Date.now()); renderCellDiag(); }
+    const extended = r.rat === 'nbiot' || r.apn;
+    const targets = extended ? nbOk : ok;
+    if (extended && targets.length < ok.length) toast(`${ok.length - targets.length} unit${ok.length - targets.length === 1 ? '' : 's'} skipped: an NB-IoT test or a test APN needs ${cfg.nbiotDiagMinFw}+`, 5000);
+    if (!targets.length) return;
+    const cmd = extended ? `celldiag=${r.rat}${r.apn ? ',' + r.apn : ''}` : 'celldiag';
+    const n = await sendMany(targets.map(u => u.id), cmd, r.rat === 'nbiot' ? 'Cellular diagnostic (NB-IoT)' : 'Cellular diagnostic');
+    if (n) { targets.forEach(u => CDIAG_WAIT[u.id] = Date.now()); renderCellDiag(); }
     return n;
   },
   async iccid(ids){
@@ -1257,7 +1279,7 @@ const ACT = {
       const diff = r !== '' && f[4] !== 'chem' && f[4] !== 'force' && f[4] !== 'psm' && c !== '' && String(r) !== String(c) && !(f[4]==='number' && Math.abs(+r - +c) < 1e-4);
       return `<label class="field sfrow"><span class="sflab">${esc(f[1])}${diff ? ' <span class="chip warn">not applied yet</span>' : ''}</span>${input(f)}<span class="faint small">${[r !== '' ? 'Unit reports ' + esc(r) : '', f[6] ? esc(f[6]) : ''].filter(Boolean).join(' · ') || '&nbsp;'}</span></label>`; };
     const sync = (S.Sync ? `<div class="faint small">Sheet sync: ${esc(S.Sync)}</div>` : '') +
-      ((PEND[u.id] || []).length ? `<div class="banner" style="margin-top:8px"><b>${PEND[u.id].length} command${PEND[u.id].length===1?'':'s'} still waiting for this unit:</b> ${PEND[u.id].map(q => `<span class="mono">${esc(q.Command)}</span>`).join(' · ')}</div>` : '');
+      ((PEND[u.id] || []).length ? `<div class="banner" style="margin-top:8px"><b>${PEND[u.id].length} command${PEND[u.id].length===1?'':'s'} still waiting for this unit:</b> ${PEND[u.id].map(q => cmdHtml(q.Command)).join(' · ')}</div>` : '');
     const res = await modal(`<h2>Settings · ${esc(u.label)}</h2>
       <div class="muted">Saved to the unit's row in Fleet Settings (the sheet stays the master copy), then sent to the unit. It applies them at its next check-in and reports them back.</div>${sync}
       <div class="stack" style="margin-top:10px;max-height:62vh;overflow:auto;padding-right:4px">
@@ -1452,6 +1474,15 @@ function renderConsole(){
 const wifiWord = x => ({proven:'working', fail:'failing', pending:'check pending', untested:'not proven yet', none:'none'}[x.wifi?.s] || (x.wifi?.s ? 'not proven yet' : ''));
 // One line of timing for a queue row: when it went out, or how long until it does.
 const Q_SLOT_S = 420, Q_ACK_FW = 'V7.4.1';
+// Short, readable form of a command for lists. A firmware update shows the VERSION it installs
+// (the URL is long and was cut off before the version); the full text stays in the hover title.
+function cmdShort(c){
+  c = String(c || '');
+  const m = /^(wifiupdate|wifiget)=.*\/download\/(V\d+\.\d+\.\d+)\//.exec(c);
+  if (m) return (m[1] === 'wifiget' ? 'Firmware update (WiFi details included) → ' : 'Firmware update → ') + m[2];
+  return c.length > 60 ? c.slice(0, 60) + '…' : c;
+}
+function cmdHtml(c){ return `<span class="mono" title="${esc(c)}">${esc(cmdShort(c))}</span>`; }
 function qLine(q, ix, txt){
   const canAck = q.Station !== 'ALL' && BY[q.Station] && cmpVer(BY[q.Station].fw, Q_ACK_FW) >= 0;
   const tries = Number(q.Tries) > 1 ? ` · try ${esc(q.Tries)}` : '';
@@ -1478,7 +1509,7 @@ function renderCmdLog(){
     $('#cmdlog').innerHTML = QUEUE.length ? QUEUE.slice(0,15).map((q, ix) => { const [cls, txt] = Q_STATE[q.State] || ['', q.State];
       const live = q.State === 'queued' || q.State === 'sent';
       return `<li><span class="dot ${cls}"></span><div class="body">
-        <div><b>${esc(q.Station === 'ALL' ? 'All units' : (BY[q.Station]?.label || q.Station))}</b> <span class="mono">${esc(q.Command.length>60?q.Command.slice(0,60)+'…':q.Command)}</span></div>
+        <div><b>${esc(q.Station === 'ALL' ? 'All units' : (BY[q.Station]?.label || q.Station))}</b> ${cmdHtml(q.Command)}</div>
         <div class="d">${qLine(q, ix, txt)}</div></div>
         ${live ? `<div class="row"><button class="btn sm" data-qcancel="${esc(q.ID)}">Cancel</button></div>` : ''}</li>`; }).join('')
       : '<div class="empty">No commands yet.</div>';
@@ -1491,7 +1522,7 @@ function renderCmdLog(){
   }
   $('#clrLog').hidden = false;
   $('#cmdlog').innerHTML = CMDLOG.length ? CMDLOG.slice(0,12).map(e => `<li><span class="dot ${e.ok?'good':'bad'}"></span><div class="body">
-    <div><b>${esc(BY[e.station]?.label || e.station)}</b> <span class="mono">${esc(e.c.length>60?e.c.slice(0,60)+'…':e.c)}</span></div>
+    <div><b>${esc(BY[e.station]?.label || e.station)}</b> ${cmdHtml(e.c)}</div>
     <div class="d">${new Date(e.t).toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})} · ${esc(e.msg)}</div></div></li>`).join('')
     : '<div class="empty">No commands sent from this browser yet.</div>';
 }
