@@ -305,6 +305,9 @@ th[data-sort]:hover{color:var(--ink)}
     <ul id="uReady" class="checks" style="list-style:none;margin:0;padding:0"></ul></div>
   <div class="card" id="uCdCard"><div class="row" style="margin-bottom:6px"><h2 style="margin:0">Cellular diagnostic</h2><span class="sp"></span><button class="btn sm" id="uCdHist">Earlier results</button><button class="btn sm" id="uCdRun">Run diagnostic</button></div>
     <div id="uCellDiag" class="faint">—</div></div>
+  <div class="card" id="uLogCard"><div class="row" style="margin-bottom:6px"><h2 style="margin:0">Unit log</h2><span class="sp"></span><select id="uLogSel" class="sm" hidden></select><button class="btn sm" id="uLogCopy" hidden>Copy</button><button class="btn sm" id="uLogShow">Show latest</button><button class="btn sm" id="uLogGet">Fetch log from unit</button></div>
+    <div id="uLogInfo" class="faint small">The unit's state, connection history and recent log (firmware V7.7.0+). "Fetch" asks the unit to send it; it arrives on the unit's next check-in.</div>
+    <pre id="uLogTxt" class="mono" style="white-space:pre-wrap;font-size:11.5px;max-height:480px;overflow:auto;background:var(--bg2,#f6f6f6);padding:8px;border-radius:6px;margin-top:8px" hidden></pre></div>
   <div class="card"><div class="row" style="margin-bottom:6px"><h2 style="margin:0">Bring-up history</h2><span class="sp"></span><button class="btn sm" id="uBuReload">Reload</button></div>
     <div id="uBringup" class="faint">Loading…</div></div>
 </section>
@@ -546,12 +549,12 @@ const DEFAULT_CHECKS = [
 ].join('\n');
 const DEFAULTS = {
   endpoint:'https://script.google.com/macros/s/AKfycbxcySVyh-qi_RS4al9aeRdJeT2cls1fgG8pth3qNMKxij1vaMCwVRwQz6l9is5bHV9R/exec', token:'', refreshMin:2, route:'script', aioUser:'Leap_Innovation', cmdFeed:'burns-rock-cmd', aioKey:'',
-  latestFw:'V7.0.1', wifiOtaMinFw:'V6.0.10', iccidMinFw:'V7.1.0', wifiTestMinFw:'V7.2.0', nameMinFw:'V7.3.0', nightUpdMinFw:'V7.4.0', celldiagMinFw:'V7.5.0', nbiotDiagMinFw:'V7.6.6', ratMinFw:'V7.6.10', plmnMinFw:'V7.6.11', rescueMinFw:'V7.5.1', autoLatest:true,
+  latestFw:'V7.0.1', wifiOtaMinFw:'V6.0.10', iccidMinFw:'V7.1.0', wifiTestMinFw:'V7.2.0', nameMinFw:'V7.3.0', nightUpdMinFw:'V7.4.0', celldiagMinFw:'V7.5.0', nbiotDiagMinFw:'V7.6.6', ratMinFw:'V7.6.10', plmnMinFw:'V7.6.11', logMinFw:'V7.7.0', rescueMinFw:'V7.5.1', autoLatest:true,
   otaPattern:'https://github.com/Leap-Innovation/predictwind-firmware-releases/releases/download/{v}/PredictWInd_Weatherstation_Pro_{v}.pws',
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-15 18:36';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-15 20:51';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -1754,6 +1757,7 @@ function renderUnit(){
   ]);
   renderBringupHist();
   renderCellDiag();
+  renderUnitLogCard();   // GS95 / V7.7.0
   renderReady();
   const A = [['settings','Settings…'],['rename','Rename'],['status','Request status'],['update',`Update to ${cfg.latestFw}`, !u.behind],['creds','Push WiFi creds'],['bandscan','Band scan'],['celldiag','Cellular diagnostic', false, false, cmpVer(u.fw, cfg.celldiagMinFw) < 0 ? `Needs firmware ${cfg.celldiagMinFw}+` : ''],['iccid','Request SIM ICCID', false, false, cmpVer(u.fw, cfg.iccidMinFw) < 0 ? `Needs firmware ${cfg.iccidMinFw}+` : ''],['diroffset','Dir offset'],['backhaul','Backhaul'],['radio','Radio mode', false, false, cmpVer(u.fw, cfg.ratMinFw) < 0 ? `Needs firmware ${cfg.ratMinFw}+` : ''],['daymode', u.s.Force && u.s.Force !== '0' ? `Day/night: forced ${u.s.Force === '1' ? 'day' : 'night'}` : 'Day/night mode'],['restart','Restart','',1],['storage','Storage','',1],['revert','Revert firmware','',1]];
   if (u.storage) A.splice(A.findIndex(x => x[0]==='storage'),1,['unstore','Unpark']);
@@ -1837,6 +1841,40 @@ function renderReady(){
       <div style="flex:1"><div>${esc(c.t)}</div>${c.d ? `<div class="faint small">${esc(c.d)}</div>` : ''}</div>
       ${c.act ? `<button class="btn sm" data-ready="${c.act[0]}">${esc(c.act[1])}</button>` : ''}</li>`).join('');
   el.querySelectorAll('[data-ready]').forEach(b => b.onclick = () => ACT[b.dataset.ready]?.([u.id]));
+}
+
+/* --- Unit log (firmware V7.7.0 'sendlog', Apps Script GS95 'Unit Log' tab) --- */
+const LOG_WAIT = {};   // unit id -> when this browser asked for a log
+async function showUnitLog(id){
+  const u = BY[CUR]; if (!u) return;
+  const info = $('#uLogInfo'), pre = $('#uLogTxt'), sel = $('#uLogSel');
+  info.textContent = 'Loading…';
+  try {
+    const j = await getJSON(Object.assign({cmd:'dash_log', station:u.id}, id ? {id} : {}));
+    if (!j.logs || !j.logs.length) { info.textContent = LOG_WAIT[u.id] ? `Log requested ${ago(LOG_WAIT[u.id])} - not arrived yet. It comes with the unit's next check-in; try again in a minute.` : 'No logs from this unit yet. Use "Fetch log from unit".'; pre.hidden = true; sel.hidden = true; $('#uLogCopy').hidden = true; return; }
+    sel.innerHTML = j.logs.map(l => `<option value="${esc(l.id)}" ${l.id === j.id ? 'selected' : ''}>${esc(l.received)}${l.got < l.n ? ` (${l.got}/${l.n} parts)` : ''}</option>`).join('');
+    sel.hidden = j.logs.length < 2;
+    const cur = j.logs.find(l => l.id === j.id);
+    info.textContent = `Received ${cur ? cur.received : ''}${j.missing ? ` · ${j.missing} part(s) missing - fetch again if needed` : ''}`;
+    pre.textContent = j.text || '';
+    pre.hidden = false; $('#uLogCopy').hidden = false;
+  } catch(e) { info.textContent = 'Could not load: ' + e.message + ' (Apps Script GS95+ needed).'; }
+}
+$('#uLogShow').onclick = () => showUnitLog();
+$('#uLogSel').onchange = e => showUnitLog(e.target.value);
+$('#uLogCopy').onclick = () => { const t = $('#uLogTxt').textContent; navigator.clipboard?.writeText(t).then(() => toast('Log copied'), () => toast('Copy failed - select the text instead')); };
+$('#uLogGet').onclick = async () => {
+  const u = BY[CUR]; if (!u) return;
+  if (cmpVer(u.fw, cfg.logMinFw) < 0) { toast(`Needs firmware ${cfg.logMinFw}+ (this unit runs ${u.fw || '?'})`, 5000); return; }
+  const n = await sendMany([u.id], 'sendlog', 'Fetch unit log');
+  if (n) { LOG_WAIT[u.id] = Date.now(); $('#uLogInfo').textContent = 'Requested. The unit sends it on its next check-in (about a minute in day mode); then press "Show latest".'; }
+};
+function renderUnitLogCard(){
+  const u = BY[CUR]; if (!u) return;
+  const can = cmpVer(u.fw, cfg.logMinFw) >= 0;
+  $('#uLogGet').disabled = !can; $('#uLogGet').title = can ? 'Ask the unit to send its log' : `Needs firmware ${cfg.logMinFw}+`;
+  $('#uLogTxt').hidden = true; $('#uLogSel').hidden = true; $('#uLogCopy').hidden = true;
+  $('#uLogInfo').textContent = can ? 'The unit\'s state, connection history and recent log. "Fetch" asks the unit to send it; "Show latest" shows what has arrived.' : `Needs firmware ${cfg.logMinFw}+ (this unit runs ${u.fw || '?'}).`;
 }
 
 /* --- Cellular diagnostic (firmware V7.5.0 'celldiag', Apps Script GS82 'Cell Diag' tab) --- */
