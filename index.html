@@ -546,12 +546,12 @@ const DEFAULT_CHECKS = [
 ].join('\n');
 const DEFAULTS = {
   endpoint:'https://script.google.com/macros/s/AKfycbxcySVyh-qi_RS4al9aeRdJeT2cls1fgG8pth3qNMKxij1vaMCwVRwQz6l9is5bHV9R/exec', token:'', refreshMin:2, route:'script', aioUser:'Leap_Innovation', cmdFeed:'burns-rock-cmd', aioKey:'',
-  latestFw:'V7.0.1', wifiOtaMinFw:'V6.0.10', iccidMinFw:'V7.1.0', wifiTestMinFw:'V7.2.0', nameMinFw:'V7.3.0', nightUpdMinFw:'V7.4.0', celldiagMinFw:'V7.5.0', nbiotDiagMinFw:'V7.6.6', ratMinFw:'V7.6.10', rescueMinFw:'V7.5.1', autoLatest:true,
+  latestFw:'V7.0.1', wifiOtaMinFw:'V6.0.10', iccidMinFw:'V7.1.0', wifiTestMinFw:'V7.2.0', nameMinFw:'V7.3.0', nightUpdMinFw:'V7.4.0', celldiagMinFw:'V7.5.0', nbiotDiagMinFw:'V7.6.6', ratMinFw:'V7.6.10', plmnMinFw:'V7.6.11', rescueMinFw:'V7.5.1', autoLatest:true,
   otaPattern:'https://github.com/Leap-Innovation/predictwind-firmware-releases/releases/download/{v}/PredictWInd_Weatherstation_Pro_{v}.pws',
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-15 17:52';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-15 18:36';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -1151,6 +1151,7 @@ const ACT = {
     }
     // V7.6.6: choose the radio mode to test (LTE-M as before, or NB-IoT) and an optional probe-only APN.
     const nbOk = ok.filter(u => cmpVer(u.fw, cfg.nbiotDiagMinFw) >= 0);
+    const pmOk = ok.filter(u => cmpVer(u.fw, cfg.plmnMinFw) >= 0);   // V7.6.11: one network / every band
     const r = await modal(`<h2>${esc(ok.length === 1 ? `Run a cellular diagnostic on ${ok[0].label}?` : `Run a cellular diagnostic on ${ok.length} units?`)}</h2>
       <div>The unit switches its modem on (even if it's on WiFi), searches every band (up to 5 minutes from firmware V7.6.4, 90 seconds before that; it stops as soon as the network answers), and reports back:</div>
       <ul style="margin:8px 0 0 18px;padding:0"><li>whether the SIM is ready</li><li>whether the network accepts it, or <b>refuses</b> it (a roaming / SIM profile problem rather than coverage)</li><li>which cells and bands it can see, with signal strength and network</li></ul>
@@ -1158,25 +1159,35 @@ const ACT = {
         <select id="cdRat"><option value="ltem">LTE-M (what the unit normally uses)</option><option value="nbiot" ${nbOk.length ? '' : 'disabled'}>NB-IoT (test only, then back to the unit's own mode)${nbOk.length ? '' : ' - needs ' + esc(cfg.nbiotDiagMinFw) + '+'}</option></select></label>
       <label class="field" style="margin-top:8px"><span>APN for this test only <span class="faint">(optional - blank uses the unit's own APN; needs ${esc(cfg.nbiotDiagMinFw)}+)</span></span>
         <input type="text" id="cdApn" placeholder="e.g. internet.swir" ${nbOk.length ? '' : 'disabled'}></label>
+      <label class="field" style="margin-top:8px"><span>Only this network <span class="faint">(optional, MCC-MNC digits - e.g. 22210 = Vodafone Italy; blank = any network; needs ${esc(cfg.plmnMinFw)}+)</span></span>
+        <input type="text" id="cdPlmn" inputmode="numeric" placeholder="e.g. 22210" ${pmOk.length ? '' : 'disabled'}></label>
+      <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="cdAll" ${pmOk.length ? '' : 'disabled'}> Search every band (slower: up to 8 minutes; needs ${esc(cfg.plmnMinFw)}+)</label>
       <div class="muted small" id="cdNote" style="margin-top:6px"></div>
       <div class="muted" style="margin-top:8px">It runs when the unit next picks up commands and costs a little battery (a few minutes of modem time at most). An NB-IoT test only runs while the unit is on WiFi. The result appears in the Cellular diagnostic card on the Unit page.</div>
       <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-ok>Run it</button></div>`,
       { onOpen: m => {
-          const sel = m.querySelector('#cdRat'), apn = m.querySelector('#cdApn'), note = m.querySelector('#cdNote');
+          const sel = m.querySelector('#cdRat'), apn = m.querySelector('#cdApn'), note = m.querySelector('#cdNote'),
+                plmn = m.querySelector('#cdPlmn'), all = m.querySelector('#cdAll');
           const upd = () => { const skip = ok.length - nbOk.length;
             note.textContent = sel.value === 'nbiot' && skip ? `${skip} of these units run firmware older than ${cfg.nbiotDiagMinFw} and will be skipped.` : ''; };
           sel.onchange = upd; upd();
           m.__collect = () => { const a = apn.value.trim();
             if (a && !/^[A-Za-z0-9._-]{1,62}$/.test(a)) { note.textContent = 'APN: letters, digits, dots, dashes and underscores only.'; return KEEP_OPEN; }
-            return { rat: sel.value, apn: a }; };
+            const pl = plmn.value.replace(/[\s-]/g, '');
+            if (pl && !/^\d{5,6}$/.test(pl)) { note.textContent = 'Network: 5 or 6 digits (MCC then MNC), e.g. 22210.'; return KEEP_OPEN; }
+            return { rat: sel.value, apn: a, plmn: pl, all: all.checked }; };
         } });
     if (!r) return;
     if (ok.length < list.length) toast(`${list.length - ok.length} unit${list.length - ok.length === 1 ? '' : 's'} skipped: firmware older than ${cfg.celldiagMinFw}`, 5000);
-    const extended = r.rat === 'nbiot' || r.apn;
-    const targets = extended ? nbOk : ok;
-    if (extended && targets.length < ok.length) toast(`${ok.length - targets.length} unit${ok.length - targets.length === 1 ? '' : 's'} skipped: an NB-IoT test or a test APN needs ${cfg.nbiotDiagMinFw}+`, 5000);
+    const pm = !!(r.plmn || r.all);   // V7.6.11 options
+    const extended = r.rat === 'nbiot' || r.apn || pm;
+    const targets = pm ? pmOk : (extended ? nbOk : ok);
+    const minV = pm ? cfg.plmnMinFw : cfg.nbiotDiagMinFw;
+    if (extended && targets.length < ok.length) toast(`${ok.length - targets.length} unit${ok.length - targets.length === 1 ? '' : 's'} skipped: these test options need ${minV}+`, 5000);
     if (!targets.length) return;
-    const cmd = extended ? `celldiag=${r.rat}${r.apn ? ',' + r.apn : ''}` : 'celldiag';
+    const cmd = !extended ? 'celldiag'
+      : pm ? `celldiag=${r.rat},${r.apn}${r.plmn || r.all ? ',' + r.plmn : ''}${r.all ? ',all' : ''}`
+           : `celldiag=${r.rat}${r.apn ? ',' + r.apn : ''}`;
     const n = await sendMany(targets.map(u => u.id), cmd, r.rat === 'nbiot' ? 'Cellular diagnostic (NB-IoT)' : 'Cellular diagnostic');
     if (n) { targets.forEach(u => CDIAG_WAIT[u.id] = Date.now()); renderCellDiag(); }
     return n;
@@ -1389,11 +1400,27 @@ const ACT = {
     if (!ok.length) { toast(`Radio mode needs firmware ${cfg.ratMinFw}+`, 5000); return; }
     const r = await modal(`<h2>Cellular radio mode</h2><div class="muted">LTE-M is the normal mode. Choose NB-IoT only where the SIM roams on NB-IoT alone (the Italy SIMs: Vodafone NB-IoT, band 20). It takes effect at the unit's next cellular start; if the modem cannot switch, the unit stays on LTE-M and its status says why.</div>
       <div class="seg" style="margin-top:12px" id="mRat"><button data-v="ltem" aria-pressed="true">LTE-M</button><button data-v="nbiot" aria-pressed="false">NB-IoT</button></div>
+      <label class="field" style="margin-top:12px"><span>Network <span class="faint">(needs ${esc(cfg.plmnMinFw)}+; leave as it is to change only the radio mode)</span></span>
+        <select id="mPlmn"><option value="">(no change)</option><option value="auto">Any network (automatic)</option><option value="22210">Only Vodafone Italy (222-10)</option><option value="custom">Only another network…</option></select></label>
+      <input type="text" id="mPlmnC" inputmode="numeric" placeholder="MCC-MNC digits, e.g. 22288" style="margin-top:6px;display:none">
+      <div class="muted small" id="mRatNote"></div>
       ${ok.length < ids.length ? `<div class="muted" style="margin-top:8px">${ids.length - ok.length} unit(s) on firmware older than ${esc(cfg.ratMinFw)} will be skipped.</div>` : ''}
       <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-ok>Send</button></div>`,
-      {onOpen:m=>{ let v='ltem'; m.querySelectorAll('#mRat button').forEach(b=>b.onclick=()=>{ v=b.dataset.v; m.querySelectorAll('#mRat button').forEach(x=>x.setAttribute('aria-pressed', x===b)); }); m.__collect=()=>v; }});
+      {onOpen:m=>{ let v='ltem'; m.querySelectorAll('#mRat button').forEach(b=>b.onclick=()=>{ v=b.dataset.v; m.querySelectorAll('#mRat button').forEach(x=>x.setAttribute('aria-pressed', x===b)); });
+        const ps = m.querySelector('#mPlmn'), pc = m.querySelector('#mPlmnC'), nt = m.querySelector('#mRatNote');
+        ps.onchange = () => { pc.style.display = ps.value === 'custom' ? '' : 'none'; };
+        m.__collect=()=>{ let pl = ps.value;
+          if (pl === 'custom') { pl = pc.value.replace(/[\s-]/g, ''); if (!/^\d{5,6}$/.test(pl)) { nt.textContent = 'Network: 5 or 6 digits (MCC then MNC).'; return KEEP_OPEN; } }
+          return { rat: v, plmn: pl }; }; }});
     if (!r) return;
-    return sendMany(ok, 'rat=' + r, 'Radio mode');
+    // V7.6.11: the network choice goes as its own command (plmn=), only to units that understand it.
+    let n = await sendMany(ok, 'rat=' + r.rat, 'Radio mode');
+    if (r.plmn) {
+      const pOk = ok.filter(id => cmpVer(BY[id]?.fw, cfg.plmnMinFw) >= 0);
+      if (pOk.length < ok.length) toast(`Network choice skipped on ${ok.length - pOk.length} unit(s): needs ${cfg.plmnMinFw}+`, 5000);
+      if (pOk.length) n += await sendMany(pOk, 'plmn=' + r.plmn, r.plmn === 'auto' ? 'Network: automatic' : 'Network: only ' + r.plmn);
+    }
+    return n;
   }
 };
 
