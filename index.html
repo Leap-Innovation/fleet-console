@@ -546,12 +546,12 @@ const DEFAULT_CHECKS = [
 ].join('\n');
 const DEFAULTS = {
   endpoint:'https://script.google.com/macros/s/AKfycbxcySVyh-qi_RS4al9aeRdJeT2cls1fgG8pth3qNMKxij1vaMCwVRwQz6l9is5bHV9R/exec', token:'', refreshMin:2, route:'script', aioUser:'Leap_Innovation', cmdFeed:'burns-rock-cmd', aioKey:'',
-  latestFw:'V7.0.1', wifiOtaMinFw:'V6.0.10', iccidMinFw:'V7.1.0', wifiTestMinFw:'V7.2.0', nameMinFw:'V7.3.0', nightUpdMinFw:'V7.4.0', celldiagMinFw:'V7.5.0', nbiotDiagMinFw:'V7.6.6', rescueMinFw:'V7.5.1', autoLatest:true,
+  latestFw:'V7.0.1', wifiOtaMinFw:'V6.0.10', iccidMinFw:'V7.1.0', wifiTestMinFw:'V7.2.0', nameMinFw:'V7.3.0', nightUpdMinFw:'V7.4.0', celldiagMinFw:'V7.5.0', nbiotDiagMinFw:'V7.6.6', ratMinFw:'V7.6.10', rescueMinFw:'V7.5.1', autoLatest:true,
   otaPattern:'https://github.com/Leap-Innovation/predictwind-firmware-releases/releases/download/{v}/PredictWInd_Weatherstation_Pro_{v}.pws',
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-15 12:15';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-15 17:52';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -1155,7 +1155,7 @@ const ACT = {
       <div>The unit switches its modem on (even if it's on WiFi), searches every band (up to 5 minutes from firmware V7.6.4, 90 seconds before that; it stops as soon as the network answers), and reports back:</div>
       <ul style="margin:8px 0 0 18px;padding:0"><li>whether the SIM is ready</li><li>whether the network accepts it, or <b>refuses</b> it (a roaming / SIM profile problem rather than coverage)</li><li>which cells and bands it can see, with signal strength and network</li></ul>
       <label class="field" style="margin-top:12px"><span>Radio mode to test</span>
-        <select id="cdRat"><option value="ltem">LTE-M (what the unit normally uses)</option><option value="nbiot" ${nbOk.length ? '' : 'disabled'}>NB-IoT (test only, then back to LTE-M)${nbOk.length ? '' : ' - needs ' + esc(cfg.nbiotDiagMinFw) + '+'}</option></select></label>
+        <select id="cdRat"><option value="ltem">LTE-M (what the unit normally uses)</option><option value="nbiot" ${nbOk.length ? '' : 'disabled'}>NB-IoT (test only, then back to the unit's own mode)${nbOk.length ? '' : ' - needs ' + esc(cfg.nbiotDiagMinFw) + '+'}</option></select></label>
       <label class="field" style="margin-top:8px"><span>APN for this test only <span class="faint">(optional - blank uses the unit's own APN; needs ${esc(cfg.nbiotDiagMinFw)}+)</span></span>
         <input type="text" id="cdApn" placeholder="e.g. internet.swir" ${nbOk.length ? '' : 'disabled'}></label>
       <div class="muted small" id="cdNote" style="margin-top:6px"></div>
@@ -1382,6 +1382,18 @@ const ACT = {
       {onOpen:m=>{ let v='auto'; m.querySelectorAll('#mBh button').forEach(b=>b.onclick=()=>{ v=b.dataset.v; m.querySelectorAll('#mBh button').forEach(x=>x.setAttribute('aria-pressed', x===b)); }); m.__collect=()=>v; }});
     if (!r) return;
     return sendMany(ids, 'backhaul=' + r, 'Backhaul');
+  },
+  // V7.6.10 / GS93: cellular radio mode. NB-IoT is for SIMs that only roam on NB-IoT (Italy: Vodafone band 20).
+  async radio(ids){
+    const ok = ids.filter(id => cmpVer(BY[id]?.fw, cfg.ratMinFw) >= 0);
+    if (!ok.length) { toast(`Radio mode needs firmware ${cfg.ratMinFw}+`, 5000); return; }
+    const r = await modal(`<h2>Cellular radio mode</h2><div class="muted">LTE-M is the normal mode. Choose NB-IoT only where the SIM roams on NB-IoT alone (the Italy SIMs: Vodafone NB-IoT, band 20). It takes effect at the unit's next cellular start; if the modem cannot switch, the unit stays on LTE-M and its status says why.</div>
+      <div class="seg" style="margin-top:12px" id="mRat"><button data-v="ltem" aria-pressed="true">LTE-M</button><button data-v="nbiot" aria-pressed="false">NB-IoT</button></div>
+      ${ok.length < ids.length ? `<div class="muted" style="margin-top:8px">${ids.length - ok.length} unit(s) on firmware older than ${esc(cfg.ratMinFw)} will be skipped.</div>` : ''}
+      <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-ok>Send</button></div>`,
+      {onOpen:m=>{ let v='ltem'; m.querySelectorAll('#mRat button').forEach(b=>b.onclick=()=>{ v=b.dataset.v; m.querySelectorAll('#mRat button').forEach(x=>x.setAttribute('aria-pressed', x===b)); }); m.__collect=()=>v; }});
+    if (!r) return;
+    return sendMany(ok, 'rat=' + r, 'Radio mode');
   }
 };
 
@@ -1716,7 +1728,7 @@ function renderUnit(){
   renderBringupHist();
   renderCellDiag();
   renderReady();
-  const A = [['settings','Settings…'],['rename','Rename'],['status','Request status'],['update',`Update to ${cfg.latestFw}`, !u.behind],['creds','Push WiFi creds'],['bandscan','Band scan'],['celldiag','Cellular diagnostic', false, false, cmpVer(u.fw, cfg.celldiagMinFw) < 0 ? `Needs firmware ${cfg.celldiagMinFw}+` : ''],['iccid','Request SIM ICCID', false, false, cmpVer(u.fw, cfg.iccidMinFw) < 0 ? `Needs firmware ${cfg.iccidMinFw}+` : ''],['diroffset','Dir offset'],['backhaul','Backhaul'],['daymode', u.s.Force && u.s.Force !== '0' ? `Day/night: forced ${u.s.Force === '1' ? 'day' : 'night'}` : 'Day/night mode'],['restart','Restart','',1],['storage','Storage','',1],['revert','Revert firmware','',1]];
+  const A = [['settings','Settings…'],['rename','Rename'],['status','Request status'],['update',`Update to ${cfg.latestFw}`, !u.behind],['creds','Push WiFi creds'],['bandscan','Band scan'],['celldiag','Cellular diagnostic', false, false, cmpVer(u.fw, cfg.celldiagMinFw) < 0 ? `Needs firmware ${cfg.celldiagMinFw}+` : ''],['iccid','Request SIM ICCID', false, false, cmpVer(u.fw, cfg.iccidMinFw) < 0 ? `Needs firmware ${cfg.iccidMinFw}+` : ''],['diroffset','Dir offset'],['backhaul','Backhaul'],['radio','Radio mode', false, false, cmpVer(u.fw, cfg.ratMinFw) < 0 ? `Needs firmware ${cfg.ratMinFw}+` : ''],['daymode', u.s.Force && u.s.Force !== '0' ? `Day/night: forced ${u.s.Force === '1' ? 'day' : 'night'}` : 'Day/night mode'],['restart','Restart','',1],['storage','Storage','',1],['revert','Revert firmware','',1]];
   if (u.storage) A.splice(A.findIndex(x => x[0]==='storage'),1,['unstore','Unpark']);
   const _ab = ([a,l,dis,d,tip]) => `<button class="btn ${d?'danger':''} ${a==='update'&&u.path==='remote'?'pri':''}" data-ua="${a}" ${dis?'disabled title="Already on latest"':''} ${tip?`title="${esc(tip)}"`:''}>${esc(l)}${tip?' <span class="faint" style="font-size:11.5px">· '+esc(cfg.iccidMinFw)+'+</span>':''}</button>`;
   // Batch 2b: only what is used day to day stays on the page. Rename, checks, firmware and restart
