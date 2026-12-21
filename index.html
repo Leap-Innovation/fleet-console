@@ -554,7 +554,7 @@ const DEFAULTS = {
   flashBaud:921600, testTimeout:240, checks:DEFAULT_CHECKS, quick:'status, help, wsconfig, bandscan, restart', tester:'',
   esptoolUrl:'https://unpkg.com/esptool-js@0.4.5/bundle.js'
 };
-const BUILD = '2026-12-15 20:51';   // NZ time the build was made - shown in the header. Use the real clock.
+const BUILD = '2026-12-22 12:18';   // NZ time the build was made - shown in the header. Use the real clock.
 const CFG_KEY = 'fleetConsole.cfg.v1', LOG_KEY = 'fleetConsole.cmdlog.v1';
 const store = { get(k,d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} } };
 let cfg = Object.assign({}, DEFAULTS, store.get(CFG_KEY, {}));
@@ -645,7 +645,7 @@ function buildUnits(){
       // in Fleet Settings must not be shown as if it were current (it is kept as rsrpOld).
       rsrp: full._t ? num(full.RSRP) : num(s.RSRP), rsrpOld: num(s.RSRP), rsrq: num(full.RSRQ), cinr: num(full.CINR), band: full.Band,
       reboots: num(any.Reboots ?? s.Reboots) ?? num(s.Reboots), txf: num(s['Tx-fails']), txfTotal: num(full['Tx fail total']),
-      lastSeen, sensor: s.Sensor || full.Sensor || '', iccid: s.ICCID || '', imei: full.IMEI || '',
+      lastSeen, sensor: s.Sensor || full.Sensor || '', iccid: s.ICCID || '', sim: simOf(s.ICCID), imei: full.IMEI || '',
       pwId: String(s['PredictWind ID'] || '').trim(), pwRes: (DATA.pwRes || {})[s.Station] || null, cdiag: CDG[s.Station] || null,
       ssid: s['WiFi SSID'] || '', wifiRec: (DATA.wifiRec || {})[s.Station] || null, upd: s['Update Result'] || '', diroff: s['Dir Offset (°)'] || '',
       charging: full.Charging || '', fault: full.Fault || '', reset: full.Reset || any.Reset || '', crumb: crumbRow.Crumb || '',
@@ -668,6 +668,7 @@ function buildUnits(){
     u.behind = cmpVer(fw, latest) < 0;
     u.credsFailing = /could not join|no creds|auth|wrong pass/i.test(u.upd);
     u.otaProven = /^(ok|installing)/i.test(u.upd);
+    u.net = u.wtest?.ssid || '';   // network name as reported BY THE UNIT (u.ssid is only the sheet's record, which can be out of date)
     u.wifi = wifiStateOf(u);
     u.path = updatePath(u);
     u.issues = issuesFor(u);
@@ -677,18 +678,36 @@ function buildUnits(){
   BY = {}; UNITS.forEach(u => BY[u.id] = u);
 }
 
+// Who issued the SIM, from the start of its ICCID (89 + country code + issuer). Not necessarily the network in use.
+const SIM_ISSUERS = [['896405','2degrees NZ'], ['893910','Vodafone Italy'], ['8933240','M2M (AirVantage)']];
+const SIM_COUNTRIES = [['8964','New Zealand'], ['8961','Australia'], ['8939','Italy'], ['8933','France'], ['8944','UK'], ['8949','Germany'], ['8934','Spain'], ['8931','Netherlands']];
+function simOf(iccid){
+  const id = String(iccid || '').replace(/\D/g, ''); if (!id) return '';
+  const m = SIM_ISSUERS.find(([p]) => id.startsWith(p)); if (m) return m[1];
+  const c = SIM_COUNTRIES.find(([p]) => id.startsWith(p)); return c ? `Unknown (${c[1]} SIM)` : 'Unknown SIM';
+}
+// The network this SIM last registered on, from the newest cellular diagnostic. Only if that probe registered with the SIM fitted now.
+function simNetwork(u){
+  const d = u.cdiag, id = x => String(x || '').replace(/\D/g, '');
+  if (!d || !/^[15]$/.test(String(d['Reg code'])) || !u.iccid || id(d.ICCID) !== id(u.iccid)) return null;
+  let c = []; try { c = JSON.parse(d.Cells || '[]'); } catch(e){}
+  const x = c.find(k => k.plmn); if (!x) return null;
+  const op = x.op && !/^\d+$/.test(x.op) ? x.op : '';
+  return { name: op ? `${op} (${x.plmn})` : x.plmn, how: String(d['Reg code']) === '1' ? 'home network' : 'roaming', t: d._t };
+}
+
 // WiFi evidence, strongest first: data actually delivered over WiFi, then the unit's own check (V7.2.0+).
 function wifiStateOf(u){
   const T = u.wtest, dataT = u.wifiDataT, recentData = dataT && (NOW - dataT) < 48*36e5;
   const failNewer = T && T.ok === 0 && (!dataT || T.t > dataT);
   if (failNewer) return { s:'fail', why: T.txt, t: T.t, ssid: T.ssid, rssi: T.rssi };
   if (T && T.ok === 2 && (!dataT || T.t > dataT)) return { s:'pending', why: T.txt, t: T.t, ssid: T.ssid };
-  if (recentData) return { s:'proven', why: 'data arriving over WiFi', t: dataT, ssid: (T && T.ssid) || u.ssid };
+  if (recentData) return { s:'proven', why: 'data arriving over WiFi', t: dataT, ssid: u.net };
   if (T && T.ok === 1) return { s:'proven', why: T.txt, t: T.t, ssid: T.ssid, rssi: T.rssi };
   if ((u.bh === 'auto' || u.bh === 'wifi') && (u.wfail ?? 0) > 0) return { s:'fail', why: `${u.wfail} WiFi misses in a row`, t: u.full?._t };
-  if (u.credsFailing) return { s:'fail', why: u.upd, t: null, ssid: u.ssid };
-  if (u.otaProven) return { s:'proven', why: 'last firmware update came over WiFi', t: null, ssid: u.ssid };
-  if (u.ssid) return { s:'untested', why: 'network on record, not proven yet', ssid: u.ssid };
+  if (u.credsFailing) return { s:'fail', why: u.upd, t: null, ssid: u.net };
+  if (u.otaProven) return { s:'proven', why: 'last firmware update came over WiFi', t: null, ssid: u.net };
+  if (u.ssid) return { s:'untested', why: 'network on record, not proven yet', ssid: u.net };
   return { s:'none', why: 'no WiFi set up' };
 }
 const nameFromLabel = (label, st) => { const nm = String(label || '').replace(/[^\x20-\x7E]/g, '').replace(/["\\|]/g, '').trim().slice(0, 24).trim(); return nm && nm !== st ? nm : ''; };
@@ -829,8 +848,8 @@ function issuesFor(u){
   if (u.bh === 'cell' && (u.ssid || u.wifiRec?.ssid) && !u.offline) {
     const rescue = cmpVer(u.fw, cfg.rescueMinFw) >= 0;
     add(rescue ? 0 : 1, 'Cellular only, WiFi saved', rescue
-      ? `It only uses the saved WiFi ('${u.ssid || u.wifiRec.ssid}') as a rescue if cellular fails. Auto would use it whenever it works.`
-      : `It never uses the saved WiFi ('${u.ssid || u.wifiRec.ssid}'). If its SIM stops working it goes dark and can't be reached. Switch to auto, or update to ${cfg.rescueMinFw}+ (WiFi rescue).`, [['backhaul','Backhaul']]);
+      ? `It only uses the saved WiFi${u.net ? ` ('${u.net}')` : ''} as a rescue if cellular fails. Auto would use it whenever it works.`
+      : `It never uses the saved WiFi${u.net ? ` ('${u.net}')` : ''}. If its SIM stops working it goes dark and can't be reached. Switch to auto, or update to ${cfg.rescueMinFw}+ (WiFi rescue).`, [['backhaul','Backhaul']]);
   }
   { const rr = (u.rows || []).find(r => r._t && NOW - r._t < 864e5 && /rescued over WiFi/i.test(r.Event || ''));
     if (rr) add(2, 'Cellular failing, rescued over WiFi', `Since ${fmtTime(rr._t)} it has only been reachable over WiFi. Check the SIM / roaming (run the cellular diagnostic).`, [['celldiag','Diagnose']]); }
@@ -1039,7 +1058,7 @@ const ACT = {
     return n;
   },
   async creds(ids){
-    const pre = ids.length === 1 ? (BY[ids[0]].ssid || '') : '';
+    const pre = ids.length === 1 ? (BY[ids[0]].net || '') : '';
     // Units with a network saved in the sheet, to copy from: proven ones first.
     const canCopy = SOURCE === 'live' && cfg.route === 'script';
     const srcs = canCopy ? UNITS.filter(x => x.wifiRec && x.wifiRec.ssid && !(ids.length === 1 && x.id === ids[0]))
@@ -1107,7 +1126,7 @@ const ACT = {
     const u = BY[ids[0]]; if (!u) return;
     const onWifiNow = u.wind?.src === 'WiFi' && NOW - (u.wind?.t || 0) < 30*60e3;
     const r = await confirmAction({ title: `Clear the saved WiFi on ${u.label}?`, danger: true, ok: 'Clear WiFi',
-      body: `<div>The unit forgets its saved network${u.ssid ? ` (<span class="mono">${esc(u.ssid)}</span>)` : ''} and the sheet's copy is blanked too. ${u.bh === 'wifi' ? 'It is set to WiFi only, so it switches itself to cellular.' : u.bh === 'auto' ? 'It is on auto, so it carries on over cellular.' : 'It is on cellular only, so nothing changes in how it sends.'}</div>
+      body: `<div>The unit forgets its saved network${u.net ? ` (<span class="mono">${esc(u.net)}</span>)` : ''} and the sheet's copy is blanked too. ${u.bh === 'wifi' ? 'It is set to WiFi only, so it switches itself to cellular.' : u.bh === 'auto' ? 'It is on auto, so it carries on over cellular.' : 'It is on cellular only, so nothing changes in how it sends.'}</div>
         ${onWifiNow ? `<div class="banner" style="margin-top:10px"><b>It is sending over WiFi right now.</b> After this it can only use cellular. If its SIM can't connect here, it goes dark and you'll need USB or the magnet to reach it again.</div>` : ''}
         <div class="muted" style="margin-top:8px">Firmware ${esc(cfg.wifiTestMinFw)}+ reports "no network stored" on its next status.</div>` });
     if (!r) return;
@@ -1597,23 +1616,24 @@ function renderUnitTable(){
   let list = UNITS.filter(u => !q || (u.label+' '+u.id).toLowerCase().includes(q));
   list = list.filter(u => ({ all:true, attn:u.sev>=1, behind:u.behind && !u.dormant, deployed:u.deployed, bench:/bench/i.test(u.deploy) })[unitFilter]);
   const gkey = u => ({ deploy: u.deploy || 'No deployment status', fw: u.fw || 'Unknown firmware', sensor: (u.s && u.s.Sensor) || 'Sensor not reported', path: PATHS[u.path]?.t || '' })[unitGroup] || '';
-  const sval = { label: u => u.label.toLowerCase(), sev: u => u.sev, fw: u => u.fw || '', path: u => PATHS[u.path]?.t || '', batt: u => u.battV ?? -1, rsrp: u => u.rsrp ?? -999, seen: u => u.lastSeen || 0, deploy: u => u.deploy || '' };
+  const sval = { label: u => u.label.toLowerCase(), sev: u => u.sev, fw: u => u.fw || '', path: u => PATHS[u.path]?.t || '', batt: u => u.battV ?? -1, sim: u => (u.sim || '~').toLowerCase(), rsrp: u => u.rsrp ?? -999, seen: u => u.lastSeen || 0, deploy: u => u.deploy || '' };
   const scmp = (a,b) => unitSort.k === 'fw' ? cmpVer(a.fw||'V0.0.0', b.fw||'V0.0.0') : (sval[unitSort.k](a) < sval[unitSort.k](b) ? -1 : sval[unitSort.k](a) > sval[unitSort.k](b) ? 1 : 0);
   list.sort((a,b) => (unitGroup ? gkey(a).localeCompare(gkey(b)) : 0) || (a.dormant-b.dormant) || unitSort.d * scmp(a,b) || a.label.localeCompare(b.label));
   const pages = Math.max(1, Math.ceil(list.length / UNIT_PAGE)); if (unitPage >= pages) unitPage = pages - 1;
   const page = list.slice(unitPage * UNIT_PAGE, (unitPage + 1) * UNIT_PAGE);
-  const grpHead = (u, ix) => unitGroup && (ix === 0 || gkey(page[ix-1]) !== gkey(u)) ? `<tr class="grp"><td colspan="9">${esc(gkey(u))} · ${list.filter(x => gkey(x) === gkey(u)).length}</td></tr>` : '';
+  const grpHead = (u, ix) => unitGroup && (ix === 0 || gkey(page[ix-1]) !== gkey(u)) ? `<tr class="grp"><td colspan="10">${esc(gkey(u))} · ${list.filter(x => gkey(x) === gkey(u)).length}</td></tr>` : '';
   const sth = (k, label, cls='') => `<th data-sort="${k}"${cls ? ` class="${cls}"` : ''} title="Sort by ${label.toLowerCase()}">${label}${unitSort.k === k ? (unitSort.d > 0 ? ' ▲' : ' ▼') : ''}</th>`;
-  $('#unitTbl').innerHTML = `<thead><tr><th style="width:28px"><input type="checkbox" id="selAll" aria-label="Select all"></th>${sth('label','Unit')}${sth('sev','Status')}${sth('fw','Firmware')}${sth('path','Update path')}${sth('batt','Battery','num')}${sth('rsrp','Signal')}${sth('seen','Last seen')}${sth('deploy','Deployment','hide-sm')}</tr></thead><tbody>` +
+  $('#unitTbl').innerHTML = `<thead><tr><th style="width:28px"><input type="checkbox" id="selAll" aria-label="Select all"></th>${sth('label','Unit')}${sth('sev','Status')}${sth('fw','Firmware')}${sth('path','Update path')}${sth('batt','Battery','num')}${sth('sim','SIM')}${sth('rsrp','Signal')}${sth('seen','Last seen')}${sth('deploy','Deployment','hide-sm')}</tr></thead><tbody>` +
     (list.length ? page.map((u, ix) => { const [c,t] = statusOf(u); return grpHead(u, ix) + `<tr style="${u.dormant?'opacity:.55':''}">
       <td><input type="checkbox" data-sel="${u.id}" ${SEL.has(u.id)?'checked':''} aria-label="Select ${esc(u.label)}"></td>
       <td><span class="link" data-open="${u.id}"><b>${esc(u.label)}</b></span><div class="faint mono" style="font-size:11.5px">${u.id}</div></td>
       <td><span class="row" style="gap:6px;flex-wrap:nowrap"><span class="dot ${c}"></span>${esc(t)}</span>${PEND[u.id] ? `<div class="faint" style="font-size:11.5px">${PEND[u.id].length} command${PEND[u.id].length===1?'':'s'} pending</div>` : ''}</td>
       <td class="mono">${esc(u.fw)}</td><td>${pathChip(u.path)}</td>
       <td class="num">${u.battV!=null ? u.battV.toFixed(2)+' V' : '<span class="faint">—</span>'}</td>
+      <td>${u.sim ? esc(u.sim) : '<span class="faint">—</span>'}</td>
       <td>${u.rsrp!=null ? u.rsrp+' dBm'+signalBars(u.rsrp) : (u.wind?.src === 'WiFi' && u.wtest?.rssi ? `<span class="faint">WiFi</span> ${u.wtest.rssi} dBm` : '<span class="faint">—</span>')}${u.rsrp!=null && u.cinr!=null?`<span class="faint"> · CINR ${u.cinr}</span>`:''}</td>
       <td title="${esc(fmtTime(u.lastSeen))}">${ago(u.lastSeen)}${u.wind?.src && u.wind.t && NOW-u.wind.t < 90*60e3 ? `<div class="faint" style="font-size:11.5px">${esc(u.wind.src)}${u.wind.spd!=null?` · ${u.wind.spd.toFixed(1)} kt`:''}</div>`:''}</td><td class="hide-sm muted">${esc(u.deploy)}</td></tr>`; }).join('')
-      : `<tr><td colspan="9"><div class="empty">No units match.</div></td></tr>`) + '</tbody>';
+      : `<tr><td colspan="10"><div class="empty">No units match.</div></td></tr>`) + '</tbody>';
   $$('#unitTbl th[data-sort]').forEach(th => th.onclick = () => { const k = th.dataset.sort;
     unitSort = unitSort.k === k ? { k, d: -unitSort.d } : { k, d: (k === 'sev' || k === 'seen') ? -1 : 1 }; unitPage = 0; renderUnitTable(); });
   $('#unitPager').innerHTML = list.length > UNIT_PAGE ? `<span class="muted">${unitPage*UNIT_PAGE + 1}–${Math.min(list.length, (unitPage+1)*UNIT_PAGE)} of ${list.length}</span><span class="sp"></span>
@@ -1717,8 +1737,9 @@ function renderUnit(){
     ['PredictWind', (() => { const pw = pwState(u); return pw.s === 'off' ? `<span class="faint">not linked · suggested ID</span> <span class="mono">${esc(pwSuggest(u))}</span> <button class="btn sm" data-copyid="${esc(pwSuggest(u))}" title="Copy the ID to paste into PredictWind">Copy</button> <button class="btn sm" data-ua="pwlink">Link to PredictWind</button>`
       : `<span class="mono">${esc(u.pwId)}</span> <button class="btn sm" data-copyid="${esc(u.pwId)}" title="Copy the ID to paste into PredictWind">Copy</button> · ${pw.s === 'ok' ? '<span class="chip good">Forwarding</span>' : pw.s === 'fail' ? '<span class="chip bad">Failing</span>' : '<span class="chip">Waiting</span>'} <span class="faint">${esc(pw.s === 'ok' ? pw.txt.replace(/^working · /, '') : pw.s === 'fail' ? pw.txt.replace(/^failing: /, '') : pw.txt)}</span> <button class="btn sm" data-ua="pwlink">Change</button>`; })()],
     ['IMEI', u.imei ? `<span class="mono">${esc(u.imei)}</span>` : null],
+    ['SIM operator', u.sim ? `<b>${esc(u.sim)}</b>` : '<span class="faint">not known until the ICCID is on record</span>'],
     ['SIM ICCID', u.iccid ? `<span class="mono">${esc(u.iccid)}</span>` : `<span class="faint">not on record</span> <button class="btn sm" data-ua="iccid">Request</button>`],
-    ['Operator', nr],
+    ['Last registered on', (() => { const n = simNetwork(u); return n ? `${esc(n.name)} <span class="faint">· ${n.how} · diagnostic ${ago(n.t)}</span>` : '<span class="faint">no successful diagnostic with this SIM yet</span>'; })()],
     ['Serving band', u.band && u.band !== '0' && u.band !== '-1' ? 'B' + esc(u.band) : '<span class="faint">—</span>'],
     ['RSRP', u.rsrp!=null ? `${u.rsrp} dBm ${bar(u.rsrp,-120,-80)}` : (u.wind?.src === 'WiFi' ? `<span class="faint">not in use (on WiFi)${u.rsrpOld != null ? ` · last cellular reading ${u.rsrpOld} dBm` : ''}</span>` : null)],
     ['RSRQ', u.rsrq!=null ? `${u.rsrq} dB ${bar(u.rsrq,-20,-5)}` : null],
@@ -1730,8 +1751,7 @@ function renderUnit(){
   $('#uWifiChip').innerHTML = wifiChip(u);
   $('#uWifi').innerHTML = kv([
     ['Status', `${esc(W.why)}${W.t ? ` <span class="faint">· ${ago(W.t)}</span>` : ''}`],
-    ['Network on the unit', W.ssid || u.ssid ? `<span class="mono">${esc(W.ssid || u.ssid)}</span>${T?.ssid ? '' : ' <span class="faint">(from the sheet)</span>'}` : `<span class="faint">${W.s === 'proven' ? 'not reported yet. The unit reports the name with its WiFi check' : 'none'}</span>`],
-    ['Saved in the sheet', u.wifiRec ? `<span class="mono">${esc(u.wifiRec.ssid)}</span> <span class="faint">· ${u.wifiRec.pw ? 'password saved' : 'no password saved'} · can be copied to other units from Push creds</span>` : '<span class="faint">nothing saved yet. Details pushed from here are saved from now on.</span>'],
+    ['Network on the unit', W.ssid || u.net ? `<span class="mono">${esc(W.ssid || u.net)}</span>` : `<span class="faint">${W.s === 'none' ? 'none' : 'not reported yet. The unit reports the name with its WiFi check'}</span>`],
     ['Last check', T ? `${T.ok===1?'<span class="chip good">OK</span>':T.ok===2?'<span class="chip">Pending</span>':'<span class="chip bad">Failed</span>'} ${esc(T.txt)}${T.rssi ? ` · ${T.rssi} dBm` : ''} <span class="faint">· ${ago(T.t)}</span>` : `<span class="faint">${cmpVer(u.fw, cfg.wifiTestMinFw) >= 0 ? ((PEND[u.id] || []).some(q => /^(wifitest|wificreds)/.test(q.Command)) ? 'test is in the command queue, no result yet' : 'never run. Press Test WiFi now') : 'needs firmware ' + esc(cfg.wifiTestMinFw) + '+'}</span>`],
     ['Last data over WiFi', u.wifiDataT ? `${ago(u.wifiDataT)} <span class="faint">· ${fmtTime(u.wifiDataT)}</span>` : '<span class="faint">none in the last few days</span>'],
     ['Unit\'s own WiFi', (() => { const a = unitAp(u); return `<span class="mono">${esc(a.ssid)}</span> · password <span class="mono" data-pw="${esc(a.pass)}">••••••••</span> <span class="link" data-showpw>show</span>${a.pending && a.named ? ' <span class="faint">(name reaches the unit on its next check-in)</span>' : ''}${!a.named ? ` <span class="faint">(${esc(cfg.nameMinFw)}+ uses the unit's name)</span>` : ''}${a.named && cmpVer(u.fw, 'V7.6.2') < 0 ? `<div class="faint small">Opened with the <b>magnet</b> (or after a crash or update), ${esc(u.fw)} still uses the old network: <span class="mono">PW-${esc(u.id)}</span> · password <span class="mono" data-pw="pws-${esc(u.id.replace(/^st-/, ''))}">••••••••</span> <span class="link" data-showpw>show</span>. Fixed in V7.6.2.</div>` : ''}`; })()],
@@ -1804,7 +1824,7 @@ function readyChecks(u){
   if (u.bh === 'cell') add(wifiSaved ? (rescue ? 'info' : 'warn') : 'ok', wifiSaved ? 'Cellular only, with WiFi saved' : 'Cellular only (no WiFi saved)',
       wifiSaved ? (rescue ? 'Uses the WiFi only as a rescue if cellular fails. Auto uses it whenever it works.' : `Never uses the WiFi: if the SIM fails it goes dark. Switch to auto or update to ${cfg.rescueMinFw}+.`) : 'Fine if there is no WiFi on site.', ['backhaul','Backhaul']);
   else if (u.bh === 'wifi') add(wifiSaved ? 'warn' : 'bad', 'WiFi only', wifiSaved ? 'Cellular is only used for occasional recovery checks. Auto is safer unless that is intended.' : 'WiFi only with no WiFi saved.', ['backhaul','Backhaul']);
-  else if (u.bh === 'auto') add('ok', wifiSaved ? `Auto: WiFi ('${u.ssid || u.wifiRec.ssid}'), falling back to cellular` : 'Auto (no WiFi saved, so cellular)', wifiSaved ? 'Check that network exists at the site, or push the site WiFi when it gets there.' : '');
+  else if (u.bh === 'auto') add('ok', wifiSaved ? `Auto: WiFi${u.net ? ` ('${u.net}')` : ''}, falling back to cellular` : 'Auto (no WiFi saved, so cellular)', wifiSaved ? 'Check that network exists at the site, or push the site WiFi when it gets there.' : '');
   else add('info', 'Backhaul not reported yet', '');
   // wind sensor
   const w = u.wind;
@@ -1940,11 +1960,11 @@ async function unitReport(u){
   kvl('Uptime', u.uptime != null ? fmtDur(u.uptime) : ''); kvl('Lifetime reboots', u.reboots); kvl('Tx fails', `${u.txf ?? '?'} recent / ${u.txfTotal ?? '?'} total`);
   kvl('Last reset', u.reset); kvl('Crash breadcrumb', u.crumb); kvl('Last update result', u.upd);
   kvl('Signal', `RSRP ${u.rsrp ?? '?'} dBm · RSRQ ${u.rsrq ?? '?'} · CINR ${u.cinr ?? '?'} · band ${u.band || '?'}`);
-  kvl('IMEI', u.imei); kvl('ICCID', u.iccid); kvl('Modem SVN', u.svn); kvl('WiFi MAC', u.mac);
+  kvl('IMEI', u.imei); kvl('SIM operator', u.sim); kvl('ICCID', u.iccid); kvl('Modem SVN', u.svn); kvl('WiFi MAC', u.mac);
   try { wakeInfo(u).filter(Boolean).forEach(([k, v]) => kvl(k, strip(v))); } catch(e){}
   H('Console flags'); (u.issues || []).length ? u.issues.forEach(i => L.push(`- [sev ${i.sev}] ${i.title}: ${strip(i.detail)}`)) : L.push('- none');
   H('WiFi');
-  kvl('State', `${u.wifi?.s} — ${strip(u.wifi?.why)}`); kvl('Network on the unit', u.wifi?.ssid || u.ssid); kvl('Backhaul', u.bh); kvl('WiFi misses in a row', u.wfail);
+  kvl('State', `${u.wifi?.s} — ${strip(u.wifi?.why)}`); kvl('Network on the unit', u.wifi?.ssid || u.net); kvl('Backhaul', u.bh); kvl('WiFi misses in a row', u.wfail);
   if (u.wtest) kvl('Last WiFi check', `${u.wtest.txt} (${ago(u.wtest.t)})`); kvl('Last data over WiFi', u.wifiDataT ? ago(u.wifiDataT) : 'none recently');
   const seen = seenNetworks(u); if (seen.length) kvl('Networks it could see', seen.join(', '));
   H('Fleet Settings row (secrets removed)');
@@ -2208,10 +2228,10 @@ const FIELDS = [
   {k:'chem', t:'Chemistry', get:u=>u.chem, rep:u=>u.s['rep Chem']!=null && u.s['rep Chem']!=='' ? (u.s['rep Chem']==='0'?'Li-ion':u.s['rep Chem']==='1'?'LiFePO4':u.s['rep Chem']) : undefined},
   {k:'sensor', t:'Sensor', get:u=>u.sensor},
   {k:'doff', t:'Dir offset °', get:u=>u.diroff},
-  {k:'ssid', t:'WiFi SSID', get:u=>u.wifi?.ssid || u.ssid},
+  {k:'ssid', t:'WiFi SSID', get:u=>u.wifi?.ssid || u.net},
   {k:'wifist', t:'WiFi state', get:u=>wifiWord(u)},
-  {k:'wifirec', t:'WiFi saved in sheet', get:u=>u.wifiRec ? u.wifiRec.ssid + (u.wifiRec.pw ? ' + password' : ' (no password)') : ''},
   {k:'wifi', t:'WiFi', get:u=>WIFI_UI[u.wifi.s][1].replace(/^WiFi /,''), flagIf:u=>u.wifi.s==='fail'},
+  {k:'sim', t:'SIM operator', get:u=>u.sim},
   {k:'iccid', t:'ICCID', get:u=>u.iccid, mono:true},
   {k:'upd', t:'Last update', get:u=>u.upd, flagIf:u=>u.credsFailing}
 ];
