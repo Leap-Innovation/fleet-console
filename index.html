@@ -1019,6 +1019,9 @@ async function confirmAction({title, body, ok='Confirm', danger=false, type}){
 const ACT = {
   async status(ids){ return sendMany(ids, 'status', 'Status request'); },
   async bandscan(ids){ return sendMany(ids, 'bandscan', 'Band scan'); },
+  // V7.8.0: RG-15 rain gauge on J19. Older firmware ignores the command; the unit also needs its wind sensor on I2C.
+  async rainon(ids){ return sendMany(ids, 'rain=1', 'Rain gauge on'); },
+  async rainoff(ids){ return sendMany(ids, 'rain=0', 'Rain gauge off'); },
   async force0(ids){ return sendMany(ids, 'force=0', 'Clear force'); },
   async restart(ids){
     if (!await confirmAction({title:`Restart ${ids.length===1 ? BY[ids[0]].label : ids.length+' units'}?`, body:esc(RISKY.restart), ok:'Restart', danger:true})) return;
@@ -1771,6 +1774,7 @@ function renderUnit(){
     ['Last reset', u.reset ? `<span class="mono">${esc(u.reset)}</span>${u.crumb && u.crumb!=='none' ? ` <span class="faint">· crumb</span> <span class="mono">${esc(u.crumb)}</span>`:''}` : null],
     ['Last wind', u.wind ? `${u.wind.spd!=null?u.wind.spd.toFixed(1)+' kt':'—'}${u.wind.gust!=null?` gust ${u.wind.gust.toFixed(1)}`:''}${u.wind.dir!=null?` · ${Math.round(u.wind.dir)}°`:''} <span class="faint">· ${ago(u.wind.t)}</span>` : null],
     ['Sensor health', u.wind?.valid!=null ? `${u.wind.valid} valid samples in the last reading${u.wind.valid < 50 ? ' <span class="chip warn">low</span>' : ''}` : nr],
+    ['Rain gauge', u.rows.find(r => r['Rain gauge'])?.['Rain gauge'] ? esc(u.rows.find(r => r['Rain gauge'])['Rain gauge']) : null],
     ['Last update result', u.upd ? esc(u.upd) : null],
     ['Last seen', `${ago(u.lastSeen)} <span class="faint">· ${fmtTime(u.lastSeen)}</span>`],
     ...wakeInfo(u)
@@ -1779,7 +1783,7 @@ function renderUnit(){
   renderCellDiag();
   renderUnitLogCard();   // GS95 / V7.7.0
   renderReady();
-  const A = [['settings','Settings…'],['rename','Rename'],['status','Request status'],['update',`Update to ${cfg.latestFw}`, !u.behind],['creds','Push WiFi creds'],['bandscan','Band scan'],['celldiag','Cellular diagnostic', false, false, cmpVer(u.fw, cfg.celldiagMinFw) < 0 ? `Needs firmware ${cfg.celldiagMinFw}+` : ''],['iccid','Request SIM ICCID', false, false, cmpVer(u.fw, cfg.iccidMinFw) < 0 ? `Needs firmware ${cfg.iccidMinFw}+` : ''],['diroffset','Dir offset'],['backhaul','Backhaul'],['radio','Radio mode', false, false, cmpVer(u.fw, cfg.ratMinFw) < 0 ? `Needs firmware ${cfg.ratMinFw}+` : ''],['daymode', u.s.Force && u.s.Force !== '0' ? `Day/night: forced ${u.s.Force === '1' ? 'day' : 'night'}` : 'Day/night mode'],['restart','Restart','',1],['storage','Storage','',1],['revert','Revert firmware','',1]];
+  const A = [['settings','Settings…'],['rename','Rename'],['status','Request status'],['update',`Update to ${cfg.latestFw}`, !u.behind],['creds','Push WiFi creds'],['bandscan','Band scan'],['celldiag','Cellular diagnostic', false, false, cmpVer(u.fw, cfg.celldiagMinFw) < 0 ? `Needs firmware ${cfg.celldiagMinFw}+` : ''],['rainon','Rain gauge on', cmpVer(u.fw, 'V7.8.0') < 0, false, cmpVer(u.fw, 'V7.8.0') < 0 ? 'Needs firmware V7.8.0+' : ''],['rainoff','Rain gauge off', cmpVer(u.fw, 'V7.8.0') < 0, false, cmpVer(u.fw, 'V7.8.0') < 0 ? 'Needs firmware V7.8.0+' : ''],['iccid','Request SIM ICCID', false, false, cmpVer(u.fw, cfg.iccidMinFw) < 0 ? `Needs firmware ${cfg.iccidMinFw}+` : ''],['diroffset','Dir offset'],['backhaul','Backhaul'],['radio','Radio mode', false, false, cmpVer(u.fw, cfg.ratMinFw) < 0 ? `Needs firmware ${cfg.ratMinFw}+` : ''],['daymode', u.s.Force && u.s.Force !== '0' ? `Day/night: forced ${u.s.Force === '1' ? 'day' : 'night'}` : 'Day/night mode'],['restart','Restart','',1],['storage','Storage','',1],['revert','Revert firmware','',1]];
   if (u.storage) A.splice(A.findIndex(x => x[0]==='storage'),1,['unstore','Unpark']);
   const _ab = ([a,l,dis,d,tip]) => `<button class="btn ${d?'danger':''} ${a==='update'&&u.path==='remote'?'pri':''}" data-ua="${a}" ${dis?'disabled title="Already on latest"':''} ${tip?`title="${esc(tip)}"`:''}>${esc(l)}${tip?' <span class="faint" style="font-size:11.5px">· '+esc(cfg.iccidMinFw)+'+</span>':''}</button>`;
   // Batch 2b: only what is used day to day stays on the page. Rename, checks, firmware and restart
@@ -1787,7 +1791,7 @@ function renderUnit(){
   // backhaul (both in the WiFi card) no longer have a second button here.
   const _find = k => A.find(x => x[0] === k);
   const _vis = ['settings', ...(u.behind ? ['update'] : [])].map(_find).filter(Boolean);
-  const _more = [['Check', ['status','celldiag','bandscan','iccid']], ['Name', ['rename']], ['Firmware', ['update','revert']], ['Power', ['restart','storage','unstore']]];
+  const _more = [['Check', ['status','celldiag','bandscan','iccid']], ['Name', ['rename']], ['Rain gauge', ['rainon','rainoff']], ['Firmware', ['update','revert']], ['Power', ['restart','storage','unstore']]];
   $('#uActions').style.display = '';
   $('#uActions').innerHTML = _vis.map(_ab).join('') + '<button class="btn" id="uMore">More actions…</button>';
   $('#uMore').onclick = () => modal(`<h2>More actions · ${esc(u.label)}</h2>` +
@@ -2053,10 +2057,10 @@ async function renderEvents(force){
   more.hidden = rows.length < want || want >= 1000; more.textContent = 'Show more';
   src.textContent = `${rows.length} newest readings · ${W.source}`;
   const n = v => v === '' || v == null ? '<span class="faint">—</span>' : esc(v);
-  tbl.innerHTML = rows.length ? `<thead><tr><th>When <span class="faint" style="font-weight:400">(${TZ_LOCAL})</span></th><th class="num">Speed kt</th><th class="num">Gust kt</th><th class="num">Dir °</th><th class="num">Batt V</th><th class="num">Batt %</th><th class="num">Valid</th><th>Source</th><th class="num">Temp °C</th><th class="num">Press hPa</th><th class="num">Hum %</th><th>Arrived</th></tr></thead><tbody>${rows.map(r => { const t = parseTs(r['Timestamp (NZT)']), rx = parseTs(r['Received (NZT)']), lag = t && rx ? Math.round((rx - t)/60e3) : null;
+  tbl.innerHTML = rows.length ? `<thead><tr><th>When <span class="faint" style="font-weight:400">(${TZ_LOCAL})</span></th><th class="num">Speed kt</th><th class="num">Gust kt</th><th class="num">Dir °</th><th class="num">Batt V</th><th class="num">Batt %</th><th class="num">Valid</th><th>Source</th><th class="num">Temp °C</th><th class="num">Press hPa</th><th class="num">Hum %</th><th class="num">Rain mm</th><th class="num">Rain total</th><th>Arrived</th></tr></thead><tbody>${rows.map(r => { const t = parseTs(r['Timestamp (NZT)']), rx = parseTs(r['Received (NZT)']), lag = t && rx ? Math.round((rx - t)/60e3) : null;
       return `<tr><td title="${esc(r['Timestamp (NZT)'])}">${t ? ago(t) : esc(r['Timestamp (NZT)'])}<div class="faint small">${t ? esc(fmtTime(t)) : ''}</div></td>
       <td class="num">${n(r['Avg Speed (kt)'])}</td><td class="num">${n(r['Peak Gust (kt)'])}</td><td class="num">${n(r['Direction (°)'])}</td><td class="num">${n(r['Battery (V)'])}</td><td class="num">${n(r['Battery (%)'])}</td>
-      <td class="num">${n(r['Valid Samples'])}</td><td>${n(r.Source)}</td><td class="num">${n(r['Temp (°C)'])}</td><td class="num">${n(r['Pressure (hPa)'])}</td><td class="num">${n(r['Humidity (%)'])}</td>
+      <td class="num">${n(r['Valid Samples'])}</td><td>${n(r.Source)}</td><td class="num">${n(r['Temp (°C)'])}</td><td class="num">${n(r['Pressure (hPa)'])}</td><td class="num">${n(r['Humidity (%)'])}</td><td class="num">${n(r['Rain (mm)'])}</td><td class="num">${n(r['Rain counter (mm)'])}</td>
       <td class="faint small">${lag == null ? '' : lag <= 1 ? 'on time' : lag < 90 ? `${lag} min late` : `${(lag/60).toFixed(1)} h late`}</td></tr>`; }).join('')}</tbody>`
     : evEmpty('No wind rows for this unit in the Wind Data tab (it keeps 7 days).');
 }
